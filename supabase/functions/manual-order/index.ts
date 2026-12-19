@@ -2,6 +2,7 @@ import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { z } from "npm:zod@3";
 import { EMAIL_RE } from "../_shared/contact.ts";
+import { discountCents } from "../_shared/discount.ts";
 import { sendOrderEmail } from "../_shared/email.ts";
 import { buildManualLines } from "../_shared/manualOrder.ts";
 
@@ -22,7 +23,8 @@ const Body = z.discriminatedUnion("action", [
     customer_name: z.string().trim().min(1).max(100),
     email: z.string().trim().max(254).regex(EMAIL_RE),
     phone: z.string().trim().max(30).regex(/^[0-9+()\-.\s]*$/).optional().default(""),
-    source: z.enum(["whatsapp", "phone", "other"]),
+    source: z.enum(["whatsapp", "instagram", "phone", "other"]),
+    discount_percent: z.number().int().min(0).max(100).optional().default(0),
     payment: z.union([z.literal("unpaid"), Method]),
     lines: z.array(Line).min(1).max(40),
   }),
@@ -48,6 +50,7 @@ Deno.serve(async (req) => {
       const field = parsed.error.issues[0]?.path[0];
       const message = field === "email" ? "Enter a valid email address (e.g. name@example.com)."
         : field === "phone" ? "Enter a valid phone number."
+        : field === "discount_percent" ? "Enter a discount from 0 to 100."
         : field === "payment_method" ? "Choose how the order was paid."
         : "Please check the order details and try again.";
       return json({ error: message }, 400);
@@ -70,9 +73,11 @@ Deno.serve(async (req) => {
     if ("error" in built) return json({ error: built.error }, 400);
 
     const paid = input.payment !== "unpaid";
+    const subtotal = built.total_cents;
+    const total = subtotal - discountCents(subtotal, input.discount_percent);
     const { data: order, error: orderError } = await db.from("orders").insert({
       drop_id: drop.id, customer_name: input.customer_name, email: input.email, phone: input.phone, sms_opt_in: false,
-      items: built.lines, total_cents: built.total_cents, subtotal_cents: built.total_cents,
+      items: built.lines, total_cents: total, subtotal_cents: subtotal, discount_percent: input.discount_percent || null,
       status: paid ? "paid" : "unpaid", payment_method: paid ? input.payment : null, source: input.source, is_test: false,
     }).select("id").single();
     if (orderError) throw orderError;
@@ -81,7 +86,7 @@ Deno.serve(async (req) => {
     const emailSent = await sendOrderEmail(input.email, {
       customer_name: input.customer_name,
       items: built.lines.map(({ name, qty, price_cents }) => ({ name, qty, price_cents })),
-      subtotal_cents: built.total_cents, total_cents: built.total_cents, discount_percent: null,
+      subtotal_cents: subtotal, total_cents: total, discount_percent: input.discount_percent || null,
       pickup: drop, pickup_address: address?.value ?? null, paid,
     });
     return json({ ok: true, order_id: order.id, email_sent: emailSent });

@@ -7,12 +7,12 @@ const mocks = vi.hoisted(() => ({ invoke: vi.fn(async () => ({ data: { ok: true 
 const orders = [
   {
     id: "web", customer_name: "web wendy", email: "w@example.com", phone: "", sms_opt_in: false, items: [{ item_id: "i1", name: "sourdough", qty: 1 }],
-    total_cents: 1200, discount_code: null, discount_percent: null, status: "paid", source: "website", is_test: false, created_at: "2026-01-01T10:00:00Z",
+    total_cents: 1200, discount_code: "friends", discount_percent: 10, status: "paid", source: "website", is_test: false, created_at: "2026-01-01T10:00:00Z",
   },
   {
     id: "wa", customer_name: "walter", email: "walter@example.com", phone: "555-0100", sms_opt_in: false,
     items: [{ item_id: "i1", name: "sourdough", qty: 2, price_cents: 1000 }, { name: "sourdough", qty: 1, price_cents: 4550, custom: true }],
-    total_cents: 6550, discount_code: null, discount_percent: null, status: "unpaid", source: "whatsapp", is_test: false, created_at: "2026-01-01T11:00:00Z",
+    total_cents: 6550, discount_code: null, discount_percent: 15, status: "unpaid", source: "instagram", is_test: false, created_at: "2026-01-01T11:00:00Z",
   },
 ];
 
@@ -51,10 +51,12 @@ vi.mock("@/integrations/supabase/client", () => ({
 afterEach(cleanup);
 
 describe("admin orders list with manual orders", () => {
-  it("labels manual orders by source, flags unpaid ones, and marks them paid through the edge function", async () => {
+  it("labels manual orders by source, shows their discount, flags unpaid ones, and marks them paid through the edge function", async () => {
     render(<Admin />);
     expect(await screen.findByText("orders (2).")).toBeInTheDocument();
-    expect(screen.getByText("whatsapp", { selector: "span" })).toBeInTheDocument();
+    expect(screen.getByText("instagram", { selector: "span" })).toBeInTheDocument();
+    expect(screen.getByText(/web wendy · \$12\.00 \(10% off · friends\)/)).toBeInTheDocument();
+    expect(screen.getByText(/walter · \$65\.50 \(15% off\)/)).toBeInTheDocument();
     expect(screen.getByText("not paid yet")).toBeInTheDocument();
     expect(screen.getByText(/2× sourdough @ \$10\.00, 1× sourdough @ \$45\.50/)).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "mark picked up" })).toHaveLength(1);

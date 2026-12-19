@@ -2,9 +2,12 @@ import { FunctionsHttpError } from "@supabase/supabase-js";
 
 // Helpers for the admin "manual order" form (orders typed in from WhatsApp / phone calls).
 
-export const sourceLabel: Record<string, string> = { whatsapp: "whatsapp", phone: "phone call", other: "other" };
+export const sourceLabel: Record<string, string> = { whatsapp: "whatsapp", instagram: "instagram", phone: "phone call", other: "other" };
 
 export const paymentLabel: Record<string, string> = { zelle: "zelle", cash: "cash", card: "card" };
+
+// Same rounding the server uses, so the preview total matches what gets saved.
+export { discountCents } from "../../supabase/functions/_shared/discount.ts";
 
 // Matches the limits enforced by the manual-order edge function.
 const MAX_QTY = 500;
@@ -18,6 +21,19 @@ export const parseQty = (text: string): number | null => {
   const n = Number(t);
   return n > MAX_QTY ? null : n;
 };
+
+// Whole-order discount typed by the owner: blank means none; null means not a whole number from 0 to 100.
+export const parsePercent = (text: string): number | null => {
+  const t = text.trim().replace(/%$/, "").trim();
+  if (!t) return 0;
+  if (!/^\d{1,3}$/.test(t)) return null;
+  const n = Number(t);
+  return n > 100 ? null : n;
+};
+
+// " (10% off · friends)" for website orders with a code, " (10% off)" for a manual discount.
+export const discountNote = (order: { discount_percent: number | null; discount_code: string | null }) =>
+  order.discount_percent ? ` (${order.discount_percent}% off${order.discount_code ? ` · ${order.discount_code}` : ""})` : "";
 
 // Dollars typed by the owner ("12", "12.5", "12.50") as whole cents; null when invalid.
 export const parseDollars = (text: string): number | null => {

@@ -1,7 +1,7 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ManualOrder from "@/components/admin/ManualOrder";
-import { parseDollars, parseQty } from "@/lib/manualOrder";
+import { parseDollars, parsePercent, parseQty } from "@/lib/manualOrder";
 import { buildManualLines } from "../../supabase/functions/_shared/manualOrder";
 
 const mocks = vi.hoisted(() => ({
@@ -39,11 +39,12 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("manual order form", () => {
-  it("sends menu, variation and custom lines with the owner's overridden prices", async () => {
+  it("previews the whole order, then sends menu, variation and custom lines with the owner's prices and discount", async () => {
     const onAdded = vi.fn();
     render(<ManualOrder dropId="drop1" items={items} onAdded={onAdded} />);
     fireEvent.click(screen.getByRole("button", { name: "+ add order" }));
     expect(screen.queryByLabelText("quantity of retired loaf")).not.toBeInTheDocument();
+    expect(within(screen.getByLabelText("came in by")).getAllByRole("option").map((o) => o.textContent)).toEqual(["whatsapp", "instagram", "phone call", "other"]);
 
     fillContact();
     fireEvent.change(screen.getByLabelText("phone (optional)"), { target: { value: "555-123-4567" } });
@@ -55,15 +56,32 @@ describe("manual order form", () => {
     fireEvent.change(screen.getByLabelText("custom item 1 quantity"), { target: { value: "1" } });
     fireEvent.change(screen.getByLabelText("custom item 1 price"), { target: { value: "45.50" } });
     expect(screen.getByText("total $89.50")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("discount % on the whole order (optional)"), { target: { value: "10" } });
+    expect(screen.getByText("subtotal $89.50 · 10% off −$8.95")).toBeInTheDocument();
+    expect(screen.getByText("total $80.55")).toBeInTheDocument();
 
     expect(screen.getByLabelText("payment")).toHaveValue("unpaid");
-    fireEvent.change(screen.getByLabelText("came in by"), { target: { value: "phone" } });
-    fireEvent.click(screen.getByRole("button", { name: "add order" }));
+    fireEvent.change(screen.getByLabelText("came in by"), { target: { value: "instagram" } });
+    fireEvent.click(screen.getByRole("button", { name: "preview order" }));
 
+    const dialog = await screen.findByRole("dialog");
+    expect(mocks.invoke).not.toHaveBeenCalled();
+    const preview = within(dialog);
+    expect(preview.getByText("Priya")).toBeInTheDocument();
+    expect(dialog).toHaveTextContent("priya@example.com · 555-123-4567");
+    expect(dialog).toHaveTextContent("came in by instagram · not paid yet");
+    const lines = preview.getAllByRole("listitem").map((li) => li.textContent);
+    expect(lines).toEqual(["2× sourdough @ $10.00$20.00", "1× focaccia — big @ $24.00$24.00", "1× birthday cake @ $45.50$45.50"]);
+    expect(dialog).toHaveTextContent("subtotal$89.50");
+    expect(dialog).toHaveTextContent("10% discount−$8.95");
+    expect(dialog).toHaveTextContent("total due$80.55");
+    expect(dialog).toHaveTextContent("a confirmation email goes to priya@example.com");
+
+    fireEvent.click(preview.getByRole("button", { name: "confirm order" }));
     await waitFor(() => expect(mocks.invoke).toHaveBeenCalledTimes(1));
     expect(mocks.invoke).toHaveBeenCalledWith("manual-order", { body: {
       action: "create", drop_id: "drop1", customer_name: "Priya", email: "priya@example.com", phone: "555-123-4567",
-      source: "phone", payment: "unpaid",
+      source: "instagram", payment: "unpaid", discount_percent: 10,
       lines: [
         { item_id: "sourdough", qty: 2, price_cents: 1000 },
         { item_id: "focaccia", variant_id: "big", qty: 1, price_cents: 2400 },
@@ -71,7 +89,21 @@ describe("manual order form", () => {
       ],
     } });
     expect(await screen.findByRole("status")).toHaveTextContent("order added for Priya");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(onAdded).toHaveBeenCalled();
+  });
+
+  it("goes back to the form from the preview without saving or losing anything", async () => {
+    render(<ManualOrder dropId="drop1" items={items} onAdded={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "+ add order" }));
+    fillContact();
+    fireEvent.change(screen.getByLabelText("quantity of sourdough"), { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("button", { name: "preview order" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "back to edit" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByLabelText("customer name")).toHaveValue("Priya");
+    expect(screen.getByLabelText("quantity of sourdough")).toHaveValue("1");
+    expect(mocks.invoke).not.toHaveBeenCalled();
   });
 
   it("records how an order was paid when it is entered as paid", async () => {
@@ -80,45 +112,61 @@ describe("manual order form", () => {
     fillContact();
     fireEvent.change(screen.getByLabelText("quantity of sourdough"), { target: { value: "1" } });
     fireEvent.change(screen.getByLabelText("payment"), { target: { value: "zelle" } });
-    fireEvent.click(screen.getByRole("button", { name: "add order" }));
-    await waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith("manual-order", { body: expect.objectContaining({ action: "create", payment: "zelle" }) }));
+    fireEvent.click(screen.getByRole("button", { name: "preview order" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("paid · zelle");
+    expect(dialog).toHaveTextContent("total$12.00");
+    fireEvent.click(within(dialog).getByRole("button", { name: "confirm order" }));
+    await waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith("manual-order", { body: expect.objectContaining({ action: "create", payment: "zelle", discount_percent: 0 }) }));
   });
 
-  it("warns when an item goes over its remaining stock but still lets the order through", async () => {
+  it("warns when an item goes over its remaining stock, in the form and the preview, but still lets the order through", async () => {
     render(<ManualOrder dropId="drop1" items={items} onAdded={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "+ add order" }));
     expect(await screen.findByText(/2 left/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("quantity of sourdough"), { target: { value: "5" } });
     expect(await screen.findByRole("alert")).toHaveTextContent("only 2 left; this puts sourdough 3 over");
     fillContact();
-    fireEvent.click(screen.getByRole("button", { name: "add order" }));
+    fireEvent.click(screen.getByRole("button", { name: "preview order" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("heads up: sourdough is 3 over its remaining spots");
+    fireEvent.click(within(dialog).getByRole("button", { name: "confirm order" }));
     await waitFor(() => expect(mocks.invoke).toHaveBeenCalled());
   });
 
-  it("requires a name, a valid email and at least one item before saving", async () => {
+  it("requires a name, a valid email, a sensible discount and at least one item before previewing", async () => {
     render(<ManualOrder dropId="drop1" items={items} onAdded={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "+ add order" }));
     await screen.findByText(/2 left/);
-    fireEvent.click(screen.getByRole("button", { name: "add order" }));
+    fireEvent.click(screen.getByRole("button", { name: "preview order" }));
     expect(screen.getByRole("alert")).toHaveTextContent("enter the customer's name.");
     fireEvent.change(screen.getByLabelText("customer name"), { target: { value: "Priya" } });
     fireEvent.change(screen.getByLabelText("email"), { target: { value: "not-an-email" } });
-    fireEvent.click(screen.getByRole("button", { name: "add order" }));
+    fireEvent.click(screen.getByRole("button", { name: "preview order" }));
     expect(screen.getByRole("alert")).toHaveTextContent("enter a valid email address.");
     fireEvent.change(screen.getByLabelText("email"), { target: { value: "priya@example.com" } });
-    fireEvent.click(screen.getByRole("button", { name: "add order" }));
+    fireEvent.change(screen.getByLabelText("discount % on the whole order (optional)"), { target: { value: "150" } });
+    fireEvent.click(screen.getByRole("button", { name: "preview order" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("enter a discount from 0 to 100");
+    fireEvent.change(screen.getByLabelText("discount % on the whole order (optional)"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "preview order" }));
     expect(screen.getByRole("alert")).toHaveTextContent("add at least one item with a quantity.");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(mocks.invoke).not.toHaveBeenCalled();
   });
 
-  it("keeps the form open and shows the server's message when saving fails", async () => {
+  it("keeps the preview open and shows the error when saving fails, so the owner can go back and fix it", async () => {
     mocks.invoke.mockResolvedValue({ data: null, error: new Error("boom") });
     render(<ManualOrder dropId="drop1" items={items} onAdded={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "+ add order" }));
     fillContact();
     fireEvent.change(screen.getByLabelText("quantity of sourdough"), { target: { value: "1" } });
-    fireEvent.click(screen.getByRole("button", { name: "add order" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Something went wrong");
+    fireEvent.click(screen.getByRole("button", { name: "preview order" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "confirm order" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Something went wrong");
+    fireEvent.click(within(dialog).getByRole("button", { name: "back to edit" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.getByLabelText("customer name")).toHaveValue("Priya");
   });
 });
@@ -136,6 +184,12 @@ describe("manual order helpers", () => {
     expect(parseDollars("1.234")).toBeNull();
     expect(parseDollars("-1")).toBeNull();
     expect(parseDollars("10001")).toBeNull();
+    expect(parsePercent("")).toBe(0);
+    expect(parsePercent(" 15% ")).toBe(15);
+    expect(parsePercent("100")).toBe(100);
+    expect(parsePercent("101")).toBeNull();
+    expect(parsePercent("7.5")).toBeNull();
+    expect(parsePercent("-5")).toBeNull();
   });
 
   it("names lines from the menu, flags custom lines and totals the owner's prices", () => {

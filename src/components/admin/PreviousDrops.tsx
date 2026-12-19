@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { MarkPaid, OrderTags } from "@/components/admin/OrderParts";
-import { lineSummary } from "@/lib/manualOrder";
+import { discountNote, lineSummary } from "@/lib/manualOrder";
 import { pastDropTitle } from "@/lib/drop";
 import { itemImage } from "@/lib/itemImage";
 import { lowestPrice, money as menuPrice, parseVariants } from "@/lib/variants";
@@ -123,7 +123,7 @@ export default function PreviousDrops() {
                       <div>
                         <p className="font-bold">
                           <OrderTags order={order} />
-                          {order.customer_name} · {money(order.total_cents)}{order.discount_percent ? ` (${order.discount_percent}% off · ${order.discount_code})` : ""}
+                          {order.customer_name} · {money(order.total_cents)}{discountNote(order)}
                         </p>
                         <p className="text-primary/70"><span className="normal-case">{[order.email, order.phone].filter(Boolean).join(" · ")}</span>{order.sms_opt_in ? " · opted in to phone updates" : ""}</p>
                         <p className="text-primary/70">{lineSummary(order)}</p>
