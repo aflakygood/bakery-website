@@ -1,0 +1,73 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import Admin from "@/pages/Admin";
+
+const mocks = vi.hoisted(() => ({ invoke: vi.fn(async () => ({ data: { ok: true }, error: null })) }));
+
+const orders = [
+  {
+    id: "web", customer_name: "web wendy", email: "w@example.com", phone: "", sms_opt_in: false, items: [{ item_id: "i1", name: "sourdough", qty: 1 }],
+    total_cents: 1200, discount_code: null, discount_percent: null, status: "paid", source: "website", is_test: false, created_at: "2026-01-01T10:00:00Z",
+  },
+  {
+    id: "wa", customer_name: "walter", email: "walter@example.com", phone: "555-0100", sms_opt_in: false,
+    items: [{ item_id: "i1", name: "sourdough", qty: 2, price_cents: 1000 }, { name: "sourdough", qty: 1, price_cents: 4550, custom: true }],
+    total_cents: 6550, discount_code: null, discount_percent: null, status: "unpaid", source: "whatsapp", is_test: false, created_at: "2026-01-01T11:00:00Z",
+  },
+];
+
+vi.mock("@/integrations/supabase/client", () => ({
+  isSupabaseConfigured: true,
+  supabase: {
+    auth: {
+      onAuthStateChange: () => ({ data: { subscription: { unsubscribe: vi.fn() } } }),
+      getSession: async () => ({ data: { session: { user: { id: "owner" } } } }),
+    },
+    rpc: async () => ({ data: true }),
+    functions: { invoke: mocks.invoke },
+    from: (table: string) => {
+      const result = () => {
+        if (table === "drops") return { data: {
+          id: "drop", title: "this week", is_open: true, opens_at: null, closes_at: null,
+          pickup_date: null, pickup_start: null, pickup_end: null, pickup_location: "",
+        }, error: null };
+        if (table === "orders") return { data: orders, error: null };
+        if (table === "item_groups") return { data: [], error: null };
+        return { data: [{
+          id: "i1", name: "sourdough", description: "", ingredients: "", price_cents: 1200, variants: [],
+          total_qty: 10, min_per_order: 1, max_per_order: 3, sort: 1, image_url: null, group_id: null, archived: false,
+        }], error: null };
+      };
+      const query = {
+        select: vi.fn(() => query), eq: vi.fn(() => query), in: vi.fn(() => query), limit: vi.fn(() => query), order: vi.fn(() => query),
+        then: (resolve: (value: ReturnType<typeof result>) => unknown) => Promise.resolve(result()).then(resolve),
+        maybeSingle: vi.fn(async () => result()),
+      };
+      return query;
+    },
+  },
+}));
+
+afterEach(cleanup);
+
+describe("admin orders list with manual orders", () => {
+  it("labels manual orders by source, flags unpaid ones, and marks them paid through the edge function", async () => {
+    render(<Admin />);
+    expect(await screen.findByText("orders (2).")).toBeInTheDocument();
+    expect(screen.getByText("whatsapp", { selector: "span" })).toBeInTheDocument();
+    expect(screen.getByText("not paid yet")).toBeInTheDocument();
+    expect(screen.getByText(/2× sourdough @ \$10\.00, 1× sourdough @ \$45\.50/)).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "mark picked up" })).toHaveLength(1);
+    const markPaid = screen.getByRole("button", { name: "mark walter paid" });
+    expect(markPaid).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("how walter paid"), { target: { value: "cash" } });
+    fireEvent.click(markPaid);
+    await waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith("manual-order", { body: { action: "mark_paid", order_id: "wa", payment_method: "cash" } }));
+  });
+
+  it("does not count a free-form line named like a menu item toward that item's sold total", async () => {
+    render(<Admin />);
+    await screen.findByText("orders (2).");
+    expect(screen.getByText(/sold 3\b/)).toBeInTheDocument();
+  });
+});

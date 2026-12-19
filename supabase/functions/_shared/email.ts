@@ -9,6 +9,8 @@ export type OrderEmail = {
   discount_percent: number | null;
   pickup: PickupFields | null;
   pickup_address: string | null;
+  // false for manual orders recorded before payment: the total is shown as due instead of paid.
+  paid?: boolean;
 };
 
 const GREEN = "#1f5133";
@@ -27,6 +29,7 @@ export function orderEmail(o: OrderEmail) {
   const date = o.pickup?.pickup_date ? formatPickupDate(o.pickup.pickup_date).toLowerCase() : "";
   const subject = date ? `you're in! pickup ${date} · a flaky good.` : "you're in! · a flaky good.";
   const discount = o.discount_percent ? o.subtotal_cents - o.total_cents : 0;
+  const totalLabel = o.paid === false ? "total due" : "total paid";
 
   const text = [
     `you're in${name ? ` ${name}` : ""}.`,
@@ -38,7 +41,7 @@ export function orderEmail(o: OrderEmail) {
     "YOUR ORDER",
     ...o.items.map((i) => `${i.qty} x ${i.name}  ${money(i.qty * i.price_cents)}`),
     ...(discount ? [`subtotal  ${money(o.subtotal_cents)}`, `${o.discount_percent}% discount  -${money(discount)}`] : []),
-    `total paid  ${money(o.total_cents)}`,
+    `${totalLabel}  ${money(o.total_cents)}`,
     "",
     "questions? just reply to this email.",
     "a flaky good. · Maple Valley, WA · instagram.com/aflakygood",
@@ -50,7 +53,7 @@ export function orderEmail(o: OrderEmail) {
     row(`${i.qty} &times; ${esc(i.name)}`, money(i.qty * i.price_cents), "border-bottom:1px solid #e4e6dc;")).join("");
   const totals = [
     ...(discount ? [row("subtotal", money(o.subtotal_cents), "color:#5b7a66;"), row(`${o.discount_percent}% discount`, `&minus;${money(discount)}`, "color:#5b7a66;")] : []),
-    row("<strong>total paid</strong>", `<strong>${money(o.total_cents)}</strong>`),
+    row(`<strong>${totalLabel}</strong>`, `<strong>${money(o.total_cents)}</strong>`),
   ].join("");
 
   const html = `<!doctype html><html><body style="margin:0;padding:0;background:${CREAM};">

@@ -84,3 +84,30 @@ never counts as the latest drop. Only one future drop exists at a time.
   previous drops with its orders) and makes the planned drop the latest. It goes
   live at its own open time; with no open time it stays hidden until one is set.
 - **discard future drop** deletes the draft and its items.
+
+## Manual orders
+
+Apply `drizzle/migrations/0023_manual_orders.sql` and deploy the `manual-order` Edge
+Function (`supabase functions deploy manual-order`) **before** publishing the frontend;
+the **add a manual order** form on the "this drop" tab calls it. It uses the same
+`GMAIL_USER` / `GMAIL_APP_PASSWORD` secrets as `confirm-order`.
+
+For orders that come in by WhatsApp or phone call. The owner picks the items (with
+any variation), overrides the quantity and price of each line, and can add free-form
+custom lines. Name and email are required; the customer gets the usual confirmation
+email. The menu's min/max per order do not apply, and the form only warns when an
+item goes over its remaining spots.
+
+- Orders are saved with `orders.source` (`whatsapp`, `phone`, `other`; website
+  orders are `website`) and shown with that label in the orders list.
+- The owner chooses **not paid yet** or **paid · zelle / cash / card** per order. The
+  method is saved in `orders.payment_method` (website orders leave it empty). Unpaid
+  orders have status `unpaid`; pick how they paid and press **mark paid**, in the orders
+  list or later under previous drops. Both go through `manual-order` (owner role
+  checked there), never straight from the browser.
+- `item_remaining` counts `unpaid` orders against stock, like paid ones.
+- Free-form custom lines are stored with `custom: true` and never count toward a
+  menu item's sold total.
+- Previous drops list unpaid orders too. A drop's header shows paid orders and revenue
+  first, then "N not paid yet" with their total, which is not counted as revenue until
+  the order is marked paid.

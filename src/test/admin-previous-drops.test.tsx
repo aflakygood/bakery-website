@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import Admin from "@/pages/Admin";
 import { pastDropTitle } from "@/lib/drop";
@@ -11,6 +11,7 @@ const order = (id: string, drop_id: string, name: string, total_cents: number, s
   total_cents, discount_code: null, discount_percent: null, status, is_test,
 });
 
+const invoke = vi.hoisted(() => vi.fn(async () => ({ data: { ok: true }, error: null })));
 const db = vi.hoisted(() => ({ drops: [] as Record<string, unknown>[], orders: [] as Record<string, unknown>[], items: [] as Record<string, unknown>[] }));
 
 vi.mock("@/integrations/supabase/client", () => ({
@@ -21,6 +22,7 @@ vi.mock("@/integrations/supabase/client", () => ({
       getSession: async () => ({ data: { session: { user: { id: "owner" } } } }),
     },
     rpc: async () => ({ data: true }),
+    functions: { invoke },
     from: (table: string) => {
       let limited = false;
       let dropId: unknown;
@@ -67,7 +69,7 @@ describe("previous drops", () => {
       { id: "i2", drop_id: "new", name: "croissant", price_cents: 500, variants: [], total_qty: 10, sort: 1, image_url: null, archived: false },
     ];
     render(<Admin />);
-    expect(await screen.findByText("paid orders (1).")).toBeInTheDocument();
+    expect(await screen.findByText("orders (1).")).toBeInTheDocument();
     expect(screen.getByText(/carol/)).toBeInTheDocument();
     expect(screen.queryByText(/alice/)).not.toBeInTheDocument();
 
@@ -92,5 +94,37 @@ describe("previous drops", () => {
     expect(details).toHaveTextContent("sold 2 / 10 spots · 1–2 per order");
     fireEvent.click(screen.getByRole("button", { name: "details for sourdough" }));
     expect(screen.queryByRole("region", { name: "sourdough details" })).not.toBeInTheDocument();
+  });
+
+  it("lists unpaid manual orders in previous drops apart from revenue, and lets the owner mark them paid with a payment method", async () => {
+    db.drops = [
+      dropRow("new", "fall bake", "2026-11-01T12:00:00Z", null),
+      dropRow("old", "this week's drop", "2026-10-20T12:00:00Z", "2026-10-24"),
+    ];
+    db.orders = [
+      order("a", "old", "alice", 2400),
+      { ...order("w", "old", "walter", 5000, "unpaid"), source: "whatsapp", items: [{ item_id: "i1", name: "sourdough", qty: 2, price_cents: 2500 }] },
+    ];
+    db.items = [
+      { id: "i1", drop_id: "old", name: "sourdough", price_cents: 1200, variants: [], total_qty: 10, sort: 1, image_url: null, archived: false },
+    ];
+    invoke.mockClear();
+    render(<Admin />);
+    fireEvent.click(await screen.findByRole("tab", { name: "previous drops" }));
+    const header = await screen.findByRole("button", { name: /this week's drop/ });
+    expect(header).toHaveTextContent("1 paid order · $24.00 · 1 not paid yet · $50.00");
+
+    fireEvent.click(header);
+    expect(screen.getByText("not paid yet", { selector: "span" })).toBeInTheDocument();
+    expect(screen.getByText(/2× sourdough @ \$25\.00/)).toBeInTheDocument();
+    const markPaid = screen.getByRole("button", { name: "mark walter paid" });
+    expect(markPaid).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("how walter paid"), { target: { value: "zelle" } });
+    fireEvent.click(markPaid);
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("manual-order", { body: { action: "mark_paid", order_id: "w", payment_method: "zelle" } }));
+    expect(await screen.findByText("paid · zelle")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "mark walter paid" })).not.toBeInTheDocument();
+    expect(header).toHaveTextContent("2 paid orders · $74.00");
+    expect(header).not.toHaveTextContent("not paid yet");
   });
 });

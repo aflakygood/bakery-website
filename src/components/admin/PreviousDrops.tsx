@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { MarkPaid, OrderTags } from "@/components/admin/OrderParts";
+import { lineSummary } from "@/lib/manualOrder";
 import { pastDropTitle } from "@/lib/drop";
 import { itemImage } from "@/lib/itemImage";
 import { lowestPrice, money as menuPrice, parseVariants } from "@/lib/variants";
@@ -8,8 +10,8 @@ type PastDrop = { id: string; title: string; pickup_date: string | null; created
 type PastItem = { id: string; drop_id: string; name: string; price_cents: number; variants?: unknown; description?: string | null; ingredients?: string | null; total_qty: number; min_per_order?: number; max_per_order?: number; sort: number; image_url: string | null; archived: boolean };
 type PastOrder = {
   id: string; drop_id: string; customer_name: string; email: string; phone: string; sms_opt_in: boolean;
-  items: { item_id?: string; name: string; qty: number }[]; total_cents: number; discount_code: string | null; discount_percent: number | null;
-  status: string; is_test: boolean;
+  items: { item_id?: string; name: string; qty: number; price_cents?: number; custom?: boolean }[]; total_cents: number; discount_code: string | null; discount_percent: number | null;
+  status: string; source?: string; payment_method?: string | null; is_test: boolean;
 };
 
 const money = (cents: number) => `$${(cents / 100).toFixed(2)}`;
@@ -32,7 +34,7 @@ export default function PreviousDrops() {
       const past = ((allDrops ?? []) as PastDrop[]).slice(1);
       if (past.length) {
         const { data: paid, error: ordersError } = await supabase.from("orders").select("*")
-          .in("drop_id", past.map((d) => d.id)).in("status", ["paid", "picked_up"]).order("created_at");
+          .in("drop_id", past.map((d) => d.id)).in("status", ["paid", "unpaid", "picked_up"]).order("created_at");
         if (cancelled) return;
         if (ordersError) return setError(ordersError.message);
         setOrders((paid ?? []) as unknown as PastOrder[]);
@@ -55,10 +57,14 @@ export default function PreviousDrops() {
       {drops.map((drop) => {
         const dropOrders = orders.filter((o) => o.drop_id === drop.id);
         const real = dropOrders.filter((o) => !o.is_test);
-        const revenue = real.reduce((sum, o) => sum + o.total_cents, 0);
+        const unpaid = dropOrders.filter((o) => o.status === "unpaid");
+        // Revenue counts money received; unpaid manual orders are listed separately until marked paid.
+        const revenue = real.filter((o) => o.status !== "unpaid").reduce((sum, o) => sum + o.total_cents, 0);
+        const unpaidTotal = unpaid.filter((o) => !o.is_test).reduce((sum, o) => sum + o.total_cents, 0);
+        const paidCount = dropOrders.length - unpaid.length;
         const dropMenu = menu.filter((i) => i.drop_id === drop.id);
         const soldOf = (item: PastItem) => real.reduce((n, o) => n + o.items
-          .filter((line) => (line.item_id ? line.item_id === item.id : line.name === item.name))
+          .filter((line) => !line.custom && (line.item_id ? line.item_id === item.id : line.name === item.name))
           .reduce((m, line) => m + line.qty, 0), 0);
         const open = openId === drop.id;
         const selected = dropMenu.find((i) => i.id === itemId);
@@ -70,7 +76,7 @@ export default function PreviousDrops() {
               className="flex w-full flex-wrap items-start justify-between gap-2 text-left">
               <span>
                 <span className="block font-display text-xl font-black tracking-brand text-primary">{title}</span>
-                <span className="block font-mono text-[12px] text-primary/70">{dropOrders.length} paid {dropOrders.length === 1 ? "order" : "orders"} · {money(revenue)}</span>
+                <span className="block font-mono text-[12px] text-primary/70">{paidCount} paid {paidCount === 1 ? "order" : "orders"} · {money(revenue)}{unpaid.length ? ` · ${unpaid.length} not paid yet · ${money(unpaidTotal)}` : ""}</span>
               </span>
               <span className="font-mono text-[12px] text-primary underline">{open ? "hide orders" : "view orders"}</span>
             </button>
@@ -110,19 +116,22 @@ export default function PreviousDrops() {
                   </section>
                 )}
                 <p className="mt-4 font-mono text-[11px] text-primary/60">orders</p>
-                {dropOrders.length === 0 && <p className="font-mono text-[13px] text-primary/60">no paid orders for this drop.</p>}
+                {dropOrders.length === 0 && <p className="font-mono text-[13px] text-primary/60">no orders for this drop.</p>}
                 <ul className="mt-2 divide-y divide-primary/10">
                   {dropOrders.map((order) => (
                     <li key={order.id} className="flex flex-wrap items-start justify-between gap-3 py-3 font-mono text-[12px] text-primary">
                       <div>
                         <p className="font-bold">
-                          {order.is_test && <span className="mr-2 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-normal">test</span>}
+                          <OrderTags order={order} />
                           {order.customer_name} · {money(order.total_cents)}{order.discount_percent ? ` (${order.discount_percent}% off · ${order.discount_code})` : ""}
                         </p>
                         <p className="text-primary/70"><span className="normal-case">{[order.email, order.phone].filter(Boolean).join(" · ")}</span>{order.sms_opt_in ? " · opted in to phone updates" : ""}</p>
-                        <p className="text-primary/70">{order.items.map((line) => `${line.qty}× ${line.name}`).join(", ")}</p>
+                        <p className="text-primary/70">{lineSummary(order)}</p>
                       </div>
-                      <span className="text-primary/50">{order.status === "picked_up" ? "picked up" : "not picked up"}</span>
+                      {order.status === "unpaid"
+                        ? <MarkPaid orderId={order.id} customer={order.customer_name}
+                            onPaid={(method) => setOrders((all) => all.map((o) => o.id === order.id ? { ...o, status: "paid", payment_method: method } : o))} />
+                        : <span className="text-primary/50">{order.status === "picked_up" ? "picked up" : "not picked up"}</span>}
                     </li>
                   ))}
                 </ul>

@@ -5,3 +5,6 @@ verify_jwt = false
 
 [functions.confirm-order]
 verify_jwt = false
+
+[functions.manual-order]
+verify_jwt = false
