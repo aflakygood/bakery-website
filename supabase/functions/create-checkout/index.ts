@@ -120,10 +120,11 @@ Deno.serve(async (req) => {
     if (!res.ok) {
       console.error(`Helcim initialize failed [${res.status}]: ${text}`);
       await db.from("orders").update({ status: "failed" }).eq("id", order.id);
-      return json({ error: "Payment couldn't start. Please try again.", details: text }, 502);
+      return json({ error: "Payment couldn't start. Please try again." }, 502);
     }
     const { checkoutToken, secretToken } = JSON.parse(text);
-    await db.from("orders").update({ checkout_token: checkoutToken, secret_token: secretToken }).eq("id", order.id);
+    const { error: tErr } = await db.from("orders").update({ checkout_token: checkoutToken, secret_token: secretToken }).eq("id", order.id);
+    if (tErr) throw tErr;
     return json({ order_id: order.id, checkoutToken });
   } catch (e) {
     console.error(e);

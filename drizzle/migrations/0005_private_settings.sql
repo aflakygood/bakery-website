@@ -10,6 +10,4 @@ ALTER TABLE public.private_settings ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.private_settings FROM anon, authenticated;
 GRANT ALL ON public.private_settings TO service_role;
 
-INSERT INTO public.private_settings (key, value)
-VALUES ('pickup_address', '23541 SE 271st ST, Maple Valley')
-ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now();
+-- Set the pickup_address row from the Supabase SQL editor, never in a committed migration.

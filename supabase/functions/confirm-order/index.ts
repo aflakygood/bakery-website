@@ -77,6 +77,7 @@ Deno.serve(async (req) => {
     const payload = msg?.data?.data ?? msg?.data;
     const hash = msg?.data?.hash ?? msg?.hash;
     if (!payload || !hash) return json({ error: "Missing payment data" }, 400);
+    if (!order.secret_token) return json({ error: "Payment could not be verified" }, 400);
     const expected = await sha256(JSON.stringify(payload) + order.secret_token);
     if (expected !== hash) return json({ error: "Payment could not be verified" }, 400);
     const approved = String(payload.status ?? "").toUpperCase() === "APPROVED";
