@@ -8,7 +8,7 @@ The website's `/admin` page and checkout form use the Supabase project configure
 4. Deploy `create-checkout` and `confirm-order` as Supabase Edge Functions, and set the `HELCIM_API_TOKEN` Edge Function secret before opening pre-orders.
 5. In Render's Redirects/Rewrites settings, add a `/*` → `/index.html` **Rewrite** so direct visits to `/admin` load the React app.
 
-The owner role migrations (`0001_google_admin.sql`, `0020_additional_admin_emails.sql`) grant admin access only to `aflakygood@gmail.com`, `ayushbajaj29@gmail.com` and `gargshreya01@gmail.com` after those accounts sign in with Google. The role is granted only once the account's email is confirmed. To add another admin, replace the trigger function and backfill with a new migration listing the extra email.
+The owner role migrations (`0001_google_admin.sql`, `0020_additional_admin_emails.sql`, `0022_admin_email_with_dot.sql`) grant admin access only to `aflakygood@gmail.com`, `ayushbajaj29@gmail.com`, and `gargshreya01@gmail.com` / `garg.shreya01@gmail.com` (the same Gmail account) after those accounts sign in with Google. The allow-list compares exact strings, so list the address exactly as Google returns it (Gmail ignores dots, the database does not). The role is granted only once the account's email is confirmed. To add another admin, replace the trigger function and backfill with a new migration listing the extra email.
 
 The full pickup address shown after payment is not stored in a migration. Set it once in the Supabase SQL editor:
 `insert into public.private_settings (key, value) values ('pickup_address', '<address>') on conflict (key) do update set value = excluded.value, updated_at = now();`
