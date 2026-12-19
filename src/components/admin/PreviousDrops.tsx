@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { MarkPaid, OrderTags } from "@/components/admin/OrderParts";
+import { EmailOrders, MarkPaid, OrderTags } from "@/components/admin/OrderParts";
 import { discountNote, lineSummary } from "@/lib/manualOrder";
 import { pastDropTitle } from "@/lib/drop";
 import { itemImage } from "@/lib/itemImage";
@@ -115,7 +115,10 @@ export default function PreviousDrops() {
                     <p className="whitespace-pre-wrap">{selected.ingredients?.trim() || "none"}</p>
                   </section>
                 )}
-                <p className="mt-4 font-mono text-[11px] text-primary/60">orders</p>
+                <div className="mt-4 flex flex-wrap items-start justify-between gap-3">
+                  <p className="font-mono text-[11px] text-primary/60">orders</p>
+                  <EmailOrders dropId={drop.id} disabled={real.length === 0} />
+                </div>
                 {dropOrders.length === 0 && <p className="font-mono text-[13px] text-primary/60">no orders for this drop.</p>}
                 <ul className="mt-2 divide-y divide-primary/10">
                   {dropOrders.map((order) => (

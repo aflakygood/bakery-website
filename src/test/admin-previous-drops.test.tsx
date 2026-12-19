@@ -127,4 +127,23 @@ describe("previous drops", () => {
     expect(header).toHaveTextContent("2 paid orders · $74.00");
     expect(header).not.toHaveTextContent("not paid yet");
   });
+
+  it("emails an older drop's orders to the owner, and disables the button when it only has test orders", async () => {
+    db.drops = [
+      dropRow("new", "fall bake", "2026-11-01T12:00:00Z", null),
+      dropRow("old", "this week's drop", "2026-10-20T12:00:00Z", "2026-10-24"),
+      dropRow("older", "summer bake", "2026-09-20T12:00:00Z", "2026-09-24"),
+    ];
+    db.orders = [order("a", "old", "alice", 2400), { ...order("t", "older", "tester", 1000), is_test: true }];
+    db.items = [];
+    invoke.mockClear();
+    render(<Admin />);
+    fireEvent.click(await screen.findByRole("tab", { name: "previous drops" }));
+    fireEvent.click(await screen.findByRole("button", { name: /summer bake/ }));
+    expect(screen.getByRole("button", { name: "email all orders" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: /summer bake/ }));
+    fireEvent.click(screen.getByRole("button", { name: /this week's drop/ }));
+    fireEvent.click(screen.getByRole("button", { name: "email all orders" }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("email-orders", { body: { drop_id: "old" } }));
+  });
 });

@@ -50,3 +50,29 @@ export function MarkPaid({ orderId, customer, onPaid }: { orderId: string; custo
     </div>
   );
 }
+
+// Emails the owner every order in a drop plus the combined quantity of each item to make.
+// The recipient is fixed in the edge function; only the drop is sent.
+export function EmailOrders({ dropId, disabled }: { dropId: string; disabled?: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const send = async () => {
+    setBusy(true);
+    setNotice(null);
+    const { data, error } = await supabase.functions.invoke("email-orders", { body: { drop_id: dropId } });
+    setBusy(false);
+    if (error) return setNotice({ ok: false, text: await functionError(error) });
+    const count: number = data?.count ?? 0;
+    setNotice({ ok: true, text: `sent ${count} ${count === 1 ? "order" : "orders"} to ${data?.to ?? "your inbox"}.` });
+  };
+
+  return (
+    <div className="flex flex-col items-end gap-1 font-mono text-[12px] text-primary">
+      <button onClick={() => void send()} disabled={disabled || busy} className="underline disabled:opacity-40 disabled:no-underline">
+        {busy ? "sending…" : "email all orders"}
+      </button>
+      {notice && <p role={notice.ok ? "status" : "alert"} className={notice.ok ? "text-primary/70" : "text-destructive"}>{notice.text}</p>}
+    </div>
+  );
+}

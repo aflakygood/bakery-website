@@ -99,3 +99,21 @@ export async function sendOrderEmail(to: string, o: OrderEmail) {
     return false;
   }
 }
+
+// Sends the owner's all-orders summary; the caller surfaces a false result so the owner knows it didn't arrive.
+export async function sendSummaryEmail(to: string, mail: { subject: string; text: string; html: string }) {
+  const user = Deno.env.get("GMAIL_USER");
+  const pass = Deno.env.get("GMAIL_APP_PASSWORD");
+  if (!user || !pass) {
+    console.warn("summary email skipped: missing GMAIL_USER/GMAIL_APP_PASSWORD");
+    return false;
+  }
+  try {
+    const transport = nodemailer.createTransport({ host: "smtp.gmail.com", port: 465, secure: true, auth: { user, pass } });
+    await transport.sendMail({ from: `"a flaky good." <${user}>`, to, ...mail });
+    return true;
+  } catch (e) {
+    console.error("summary email failed", e);
+    return false;
+  }
+}

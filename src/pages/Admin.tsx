@@ -11,7 +11,7 @@ import { MAX_VARIANTS, parseVariants, type Variant } from "@/lib/variants";
 import defaultCover from "@/assets/drop-cover.jpg";
 import PreviousDrops from "@/components/admin/PreviousDrops";
 import ManualOrder from "@/components/admin/ManualOrder";
-import { MarkPaid, OrderTags } from "@/components/admin/OrderParts";
+import { EmailOrders, MarkPaid, OrderTags } from "@/components/admin/OrderParts";
 import { discountNote, lineSummary } from "@/lib/manualOrder";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -832,7 +832,10 @@ export default function Admin() {
         {tab === "current" && drop && !drop.is_draft && <ManualOrder dropId={drop.id} items={items} onAdded={() => void load(false)} />}
 
         {tab === "current" && <section className={box}>
-          <h2 className="font-display text-2xl font-black tracking-brand text-primary">orders ({orders.length}).</h2>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <h2 className="font-display text-2xl font-black tracking-brand text-primary">orders ({orders.length}).</h2>
+            {drop && <EmailOrders dropId={drop.id} disabled={!orders.some((o) => !o.is_test)} />}
+          </div>
           {orders.length === 0 && <p className="mt-3 font-mono text-[13px] text-primary/60">no orders yet.</p>}
           <ul className="mt-3 divide-y divide-primary/10">
             {orders.map((order) => (

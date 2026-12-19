@@ -114,3 +114,17 @@ is saved or emailed until **confirm order** is pressed there.
 - Previous drops list unpaid orders too. A drop's header shows paid orders and revenue
   first, then "N not paid yet" with their total, which is not counted as revenue until
   the order is marked paid.
+
+## Emailing a drop's orders
+
+Deploy the `email-orders` Edge Function (`supabase functions deploy email-orders`)
+before publishing the frontend. No migration is needed; it uses the same `GMAIL_USER` /
+`GMAIL_APP_PASSWORD` secrets as `confirm-order`.
+
+**email all orders** (on the "this drop" orders list and on each previous drop) sends
+`aflakygood@gmail.com` one email for that drop. It lists every order (contact details,
+source, paid/not-paid status, lines, discount, total), then a **total to make** section
+with the combined quantity of each menu item (variations broken out, free-form custom
+items listed separately). Test orders and abandoned checkouts are left out. The browser
+sends only the drop id; the owner role is checked in the function and the recipient
+(`ORDERS_EMAIL` in `_shared/ordersSummary.ts`) is fixed there.

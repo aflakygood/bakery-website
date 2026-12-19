@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 import Admin from "@/pages/Admin";
 
-const mocks = vi.hoisted(() => ({ invoke: vi.fn(async () => ({ data: { ok: true }, error: null })) }));
+const mocks = vi.hoisted(() => ({ invoke: vi.fn(async (..._args: unknown[]) => ({ data: { ok: true } as Record<string, unknown> | null, error: null as Error | null })) }));
 
 const orders = [
   {
@@ -65,6 +65,24 @@ describe("admin orders list with manual orders", () => {
     fireEvent.change(screen.getByLabelText("how walter paid"), { target: { value: "cash" } });
     fireEvent.click(markPaid);
     await waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith("manual-order", { body: { action: "mark_paid", order_id: "wa", payment_method: "cash" } }));
+  });
+
+  it("emails the whole drop to the owner with the drop id only, and reports the result", async () => {
+    mocks.invoke.mockClear();
+    mocks.invoke.mockResolvedValueOnce({ data: { ok: true, count: 2, to: "aflakygood@gmail.com" }, error: null });
+    render(<Admin />);
+    await screen.findByText("orders (2).");
+    fireEvent.click(screen.getByRole("button", { name: "email all orders" }));
+    await waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith("email-orders", { body: { drop_id: "drop" } }));
+    expect(await screen.findByRole("status")).toHaveTextContent("sent 2 orders to aflakygood@gmail.com.");
+  });
+
+  it("shows a message when the email can't be sent", async () => {
+    mocks.invoke.mockResolvedValueOnce({ data: null, error: new Error("boom") });
+    render(<Admin />);
+    await screen.findByText("orders (2).");
+    fireEvent.click(screen.getByRole("button", { name: "email all orders" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Something went wrong. Please try again.");
   });
 
   it("does not count a free-form line named like a menu item toward that item's sold total", async () => {

@@ -8,3 +8,6 @@ verify_jwt = false
 
 [functions.manual-order]
 verify_jwt = false
+
+[functions.email-orders]
+verify_jwt = false
