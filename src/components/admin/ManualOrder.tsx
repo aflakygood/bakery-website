@@ -178,9 +178,6 @@ export default function ManualOrder({ dropId, items, onAdded }: { dropId: string
                 {Object.entries(sourceLabel).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </select>
             </label>
-            <label className="block">discount % on the whole order (optional)
-              <input className={`${field} mt-1`} inputMode="numeric" placeholder="0" value={discountText} maxLength={4} onChange={(e) => setDiscountText(e.target.value)} />
-            </label>
             <label className="block">payment
               <select className={`${field} mt-1`} value={payment} onChange={(e) => setPayment(e.target.value)}>
                 <option value="unpaid">not paid yet</option>
@@ -245,12 +242,17 @@ export default function ManualOrder({ dropId, items, onAdded }: { dropId: string
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              {discount > 0 && <p className="text-primary/70">subtotal {dollars(subtotal)} · {percent}% off −{dollars(discount)}</p>}
-              <p className="text-[13px] font-bold">total {dollars(subtotal - discount)}</p>
+          <div className="space-y-3 rounded-md bg-background p-3">
+            <label className="block sm:max-w-xs">discount % on the whole order (optional)
+              <input className={`${field} mt-1`} inputMode="numeric" placeholder="0" value={discountText} maxLength={4} onChange={(e) => setDiscountText(e.target.value)} />
+            </label>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                {discount > 0 && <p className="text-primary/70">subtotal {dollars(subtotal)} · {percent}% off −{dollars(discount)}</p>}
+                <p className="text-[13px] font-bold">total {dollars(subtotal - discount)}</p>
+              </div>
+              <button type="submit" className="rounded-sm bg-primary px-4 py-2 text-primary-foreground">preview order</button>
             </div>
-            <button type="submit" className="rounded-sm bg-primary px-4 py-2 text-primary-foreground">preview order</button>
           </div>
           {error && <p role="alert" className="font-bold text-destructive">{error}</p>}
         </form>
