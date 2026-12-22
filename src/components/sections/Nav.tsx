@@ -29,10 +29,18 @@ export default function Nav() {
           <img src={logoIcon} alt="a flaky good." className="h-11 w-11 md:h-12 md:w-12" />
         </a>
         <div className="flex items-center gap-7">
-          <Link to="/preorder"
-            className="rounded-[6px] border border-primary bg-primary px-4 py-2 font-mono text-[14px] lowercase tracking-brand text-white transition-colors hover:bg-[hsl(var(--green-deep))] md:px-5 md:py-2.5 md:text-[15px]">
-            {preorderClosed ? "view menu" : "preorder"}
-          </Link>
+          <div className="flex items-center gap-2.5">
+            {(phase === "open" || preorderClosed) && (
+              <span className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 font-mono text-[11px] lowercase tracking-brand ${phase === "open" ? "bg-primary text-primary-foreground" : "bg-gray-200 text-primary"}`}>
+                <span aria-hidden="true" className={`rounded-full ${phase === "open" ? "h-2 w-2 animate-pulse bg-primary-foreground" : "h-1.5 w-1.5 bg-primary opacity-40"}`} />
+                {phase === "open" ? "open" : "closed"}
+              </span>
+            )}
+            <Link to="/preorder"
+              className="rounded-[6px] border border-primary bg-primary px-4 py-2 font-mono text-[14px] lowercase tracking-brand text-white transition-colors hover:bg-[hsl(var(--green-deep))] md:px-5 md:py-2.5 md:text-[15px]">
+              {preorderClosed ? "view menu" : "preorder"}
+            </Link>
+          </div>
           <a href="https://www.instagram.com/aflakygood/" target="_blank" rel="noopener noreferrer" aria-label="Instagram" className={icon}>
             <Instagram className="h-5 w-5" />
           </a>
