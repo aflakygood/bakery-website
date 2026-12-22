@@ -31,8 +31,8 @@ export default function Nav() {
         <div className="flex items-center gap-7">
           <div className="flex items-center gap-2.5">
             {(phase === "open" || preorderClosed) && (
-              <span className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 font-mono text-[11px] lowercase tracking-brand ${phase === "open" ? "bg-primary text-primary-foreground" : "bg-gray-200 text-primary"}`}>
-                <span aria-hidden="true" className={`rounded-full ${phase === "open" ? "h-2 w-2 animate-pulse bg-primary-foreground" : "h-1.5 w-1.5 bg-primary opacity-40"}`} />
+              <span className={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 font-mono text-[11px] lowercase tracking-brand ${phase === "open" ? "bg-[hsl(144_22%_86%)]" : "bg-gray-200"} text-primary`}>
+                <span aria-hidden="true" className={`rounded-full bg-primary ${phase === "open" ? "h-2 w-2 animate-pulse" : "h-1.5 w-1.5 opacity-40"}`} />
                 {phase === "open" ? "open" : "closed"}
               </span>
             )}
