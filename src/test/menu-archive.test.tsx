@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import OrderMenu from "@/components/OrderMenu";
 import { countdownLabel } from "@/lib/drop";
 
-const db = vi.hoisted(() => ({ filters: vi.fn(), error: false, title: "Sunday Layer Drop", map: null as string | null, closes: null as string | null, remaining: vi.fn() }));
+const db = vi.hoisted(() => ({ filters: vi.fn(), error: false, title: "Sunday Layer Drop", map: null as string | null, note: { text: null as string | null, enabled: false }, closes: null as string | null, remaining: vi.fn() }));
 vi.mock("@/integrations/supabase/client", () => ({
   isSupabaseConfigured: true,
   supabase: {
@@ -23,6 +23,7 @@ vi.mock("@/integrations/supabase/client", () => ({
           id: "drop", title: db.title, is_open: true,
           opens_at: "2020-01-01T00:00:00Z", closes_at: db.closes,
           pickup_date: null, pickup_start: null, pickup_end: null, pickup_location: "summit park", pickup_map_url: db.map,
+          extra_note: db.note.text, extra_note_enabled: db.note.enabled,
         } }),
         then: (resolve: (value: object) => unknown) => {
           const items = [
@@ -55,6 +56,7 @@ beforeEach(() => {
   db.error = false;
   db.title = "Sunday Layer Drop";
   db.map = null;
+  db.note = { text: null, enabled: false };
   db.closes = null;
   db.remaining.mockReset().mockResolvedValue({ data: 4 });
 });
@@ -94,6 +96,22 @@ describe("archived public menu items", () => {
     db.map = "https://maps.app.goo.gl/abc";
     render(<OrderMenu />);
     expect(await screen.findByRole("link", { name: "view in map" })).toHaveAttribute("href", "https://maps.app.goo.gl/abc");
+  });
+
+  it("shows the drop's extra line under the location only when it is switched on and has text", async () => {
+    db.note = { text: "extra pickup: sunday 2-4 pm", enabled: false };
+    const { unmount } = render(<OrderMenu />);
+    await screen.findByText("summit park");
+    expect(screen.queryByText("extra pickup: sunday 2-4 pm")).not.toBeInTheDocument();
+    unmount();
+    db.note = { text: "   ", enabled: true };
+    const blank = render(<OrderMenu />);
+    await screen.findByText("summit park");
+    expect(blank.container.querySelector(".lucide-info")).toBeNull();
+    blank.unmount();
+    db.note = { text: "extra pickup: sunday 2-4 pm", enabled: true };
+    render(<OrderMenu />);
+    expect(await screen.findByText("extra pickup: sunday 2-4 pm")).toBeInTheDocument();
   });
 
   it("counts down to the closing time next to the closes badge", async () => {

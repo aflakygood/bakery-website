@@ -15,7 +15,7 @@ type Payload = { item_id?: string; variant_id?: string; name?: string; qty: numb
 // A valid line plus the name to show for it in the preview.
 type Entered = { payload: Payload; label: string };
 // Everything the owner reviews in the preview, fixed at the moment they press "preview order".
-type Draft = { name: string; email: string; phone: string; source: string; payment: string; lines: Entered[]; subtotal: number; percent: number; discount: number; total: number; over: string[] };
+type Draft = { name: string; email: string; phone: string; source: string; payment: string; pickup: string; lines: Entered[]; subtotal: number; percent: number; discount: number; total: number; over: string[] };
 
 const dollars = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 const paymentText = (payment: string) => (payment === "unpaid" ? "not paid yet" : `paid · ${paymentLabel[payment]}`);
@@ -32,12 +32,15 @@ const linesOf = (item: MenuItem): MenuLine[] => {
 
 // Lets the owner enter an order taken over WhatsApp or the phone. Prices, quantities and limits
 // are the owner's call; the manual-order edge function re-checks the owner role before saving.
-export default function ManualOrder({ dropId, items, onAdded }: { dropId: string; items: MenuItem[]; onAdded: () => void }) {
+export default function ManualOrder({ dropId, items, pickupOptions = [], onAdded }: { dropId: string; items: MenuItem[]; pickupOptions?: string[]; onAdded: () => void }) {
   const menu = useMemo(() => items.filter((item) => !item.archived), [items]);
   const [open, setOpen] = useState(false);
   const [contact, setContact] = useState({ name: "", email: "", phone: "" });
   const [source, setSource] = useState("whatsapp");
   const [payment, setPayment] = useState("unpaid");
+  const [pickupChoice, setPickupChoice] = useState("");
+  // The first option is the default, like at the customer checkout.
+  const pickup = pickupOptions.includes(pickupChoice) ? pickupChoice : pickupOptions[0] ?? "";
   const [discountText, setDiscountText] = useState("");
   const [draft, setDraft] = useState<Draft | null>(null);
   const [entries, setEntries] = useState<Record<string, Entry>>({});
@@ -102,7 +105,7 @@ export default function ManualOrder({ dropId, items, onAdded }: { dropId: string
     return wanted - spots;
   };
 
-  const reset = () => { setContact({ name: "", email: "", phone: "" }); setEntries({}); setCustoms([]); setSource("whatsapp"); setPayment("unpaid"); setDiscountText(""); };
+  const reset = () => { setContact({ name: "", email: "", phone: "" }); setEntries({}); setCustoms([]); setSource("whatsapp"); setPayment("unpaid"); setPickupChoice(""); setDiscountText(""); };
 
   // Checks the form and opens the preview; nothing is saved until the owner confirms there.
   const review = () => {
@@ -123,7 +126,7 @@ export default function ManualOrder({ dropId, items, onAdded }: { dropId: string
     const off = discountCents(sum, pct);
     setSaveError("");
     setDraft({
-      name, email, phone, source, payment, lines, subtotal: sum, percent: pct, discount: off, total: sum - off,
+      name, email, phone, source, payment, pickup, lines, subtotal: sum, percent: pct, discount: off, total: sum - off,
       over: menu.filter((item) => overBy(item) > 0).map((item) => `${item.name} is ${overBy(item)} over its remaining spots`),
     });
   };
@@ -136,6 +139,7 @@ export default function ManualOrder({ dropId, items, onAdded }: { dropId: string
       body: {
         action: "create", drop_id: dropId, customer_name: draft.name, email: draft.email, phone: draft.phone, source: draft.source,
         payment: draft.payment, discount_percent: draft.percent, lines: draft.lines.map((line) => line.payload),
+        ...(draft.pickup ? { pickup_slot: draft.pickup } : {}),
       },
     });
     setBusy(false);
@@ -184,6 +188,13 @@ export default function ManualOrder({ dropId, items, onAdded }: { dropId: string
                 {Object.entries(paymentLabel).map(([value, label]) => <option key={value} value={value}>paid · {label}</option>)}
               </select>
             </label>
+            {pickupOptions.length > 0 && (
+              <label className="block md:col-span-3">pickup time
+                <select className={`${field} mt-1`} value={pickup} onChange={(e) => setPickupChoice(e.target.value)}>
+                  {pickupOptions.map((option) => <option key={option} value={option}>{option}</option>)}
+                </select>
+              </label>
+            )}
           </div>
 
           <div>
@@ -270,6 +281,7 @@ export default function ManualOrder({ dropId, items, onAdded }: { dropId: string
                 <p className="font-bold">{draft.name}</p>
                 <p className="normal-case text-primary/70">{[draft.email, draft.phone].filter(Boolean).join(" · ")}</p>
                 <p className="text-primary/70">came in by {sourceLabel[draft.source] ?? draft.source} · {paymentText(draft.payment)}</p>
+                {draft.pickup && <p className="font-bold">pickup: {draft.pickup}</p>}
               </div>
               <ul aria-label="order lines" className="divide-y divide-primary/10 border-y border-primary/10">
                 {draft.lines.map(({ payload, label }, index) => (

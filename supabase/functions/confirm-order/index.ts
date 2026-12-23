@@ -35,6 +35,7 @@ async function confirmationFor(db: any, order: any, sendEmail = false) {
       subtotal_cents: order.subtotal_cents ?? order.total_cents,
       discount_percent: order.discount_percent ?? null,
       pickup: drop ?? null,
+      pickup_slot: order.pickup_slot ?? null,
       pickup_address: address?.value ?? null,
     };
     const emailSent = sendEmail ? await sendOrderEmail(order.email, details) : false;

@@ -13,6 +13,7 @@ const orders = [
     id: "wa", customer_name: "walter", email: "walter@example.com", phone: "555-0100", sms_opt_in: false,
     items: [{ item_id: "i1", name: "sourdough", qty: 2, price_cents: 1000 }, { name: "sourdough", qty: 1, price_cents: 4550, custom: true }],
     total_cents: 6550, discount_code: null, discount_percent: 15, status: "unpaid", source: "instagram", is_test: false, created_at: "2026-01-01T11:00:00Z",
+    pickup_slot: "Thursday Dec 24th 2pm - 4pm pickup",
   },
 ];
 
@@ -65,6 +66,13 @@ describe("admin orders list with manual orders", () => {
     fireEvent.change(screen.getByLabelText("how walter paid"), { target: { value: "cash" } });
     fireEvent.click(markPaid);
     await waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith("manual-order", { body: { action: "mark_paid", order_id: "wa", payment_method: "cash" } }));
+  });
+
+  it("shows the pickup time each customer chose, only on orders that have one", async () => {
+    render(<Admin />);
+    await screen.findByText("orders (2).");
+    expect(screen.getAllByText(/^pickup:/)).toHaveLength(1);
+    expect(screen.getByText("pickup: Thursday Dec 24th 2pm - 4pm pickup")).toBeInTheDocument();
   });
 
   it("emails the whole drop to the owner with the drop id only, and reports the result", async () => {

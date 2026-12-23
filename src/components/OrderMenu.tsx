@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
-import { Calendar, MapPin, Minus, Plus, Check, X, Trash2 } from "lucide-react";
+import { Calendar, Info, MapPin, Minus, Plus, Check, X, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { cn } from "@/lib/utils";
-import { pickupWhen, type PickupFields } from "@/lib/pickup";
+import { parsePickupOptions, pickupWhen, pickupWhenFor, type PickupFields } from "@/lib/pickup";
 import { mapHref } from "@/lib/maps";
 import Countdown from "@/components/Countdown";
-import { closesLabel, dropPhase, useNow, type DropSchedule } from "@/lib/drop";
+import { closesLabel, dropPhase, extraNoteText, useNow, type DropSchedule } from "@/lib/drop";
 import { isSupabaseConfigured, supabase } from "@/integrations/supabase/client";
 import { FunctionsHttpError } from "@supabase/supabase-js";
 import SmsDisclosure from "@/components/SmsDisclosure";
@@ -17,7 +18,7 @@ import { lineKey, lineName, lowestPrice, money, parseVariants, type Variant } fr
 import VariantSheet from "@/components/VariantSheet";
 
 type Item = { id: string; name: string; description: string; ingredients: string; price_cents: number; variants: Variant[]; min_per_order: number; max_per_order: number; remaining: number; image_url: string | null; group_id: string | null };
-type DropRow = PickupFields & DropSchedule & { id: string; title: string; pickup_map_url?: string | null };
+type DropRow = PickupFields & DropSchedule & { id: string; title: string; pickup_map_url?: string | null; extra_note?: string | null; extra_note_enabled?: boolean | null; pickup_options?: unknown };
 type Confirmation = {
   customer_name: string;
   items: { name: string; qty: number; price_cents: number }[];
@@ -29,6 +30,7 @@ type Confirmation = {
   email?: string | null;
   email_sent?: boolean;
   pickup: PickupFields | null;
+  pickup_slot?: string | null;
   pickup_address: string | null;
 };
 type OrderRef = { order_id: string; checkout_token: string };
@@ -92,6 +94,10 @@ export default function OrderMenu() {
   const [items, setItems] = useState<Item[]>([]);
   const [qty, setQty] = useState<Record<string, number>>({});
   const [form, setForm] = useState({ customer_name: "", email: "", phone: "", sms_opt_in: false });
+  const [pickupChoice, setPickupChoice] = useState("");
+  const pickupOptions = useMemo(() => parsePickupOptions(drop?.pickup_options), [drop]);
+  // Falls back to the first option when nothing (or an option the owner has since removed) is chosen.
+  const pickupSlot = pickupOptions.includes(pickupChoice) ? pickupChoice : pickupOptions[0] ?? null;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [menuError, setMenuError] = useState("");
@@ -273,7 +279,7 @@ export default function OrderMenu() {
     setBusy(true);
     try {
       await loadHelcim();
-      const { data, error } = await supabase.functions.invoke("create-checkout", { body: { drop_id: drop.id, ...form, email: form.email.trim(), items: lines } });
+      const { data, error } = await supabase.functions.invoke("create-checkout", { body: { drop_id: drop.id, ...form, email: form.email.trim(), items: lines, ...(pickupSlot ? { pickup_slot: pickupSlot } : {}) } });
       if (error) { setError(await errText(error)); setBusy(false); load(); return; }
       const { order_id, checkoutToken } = data;
       let finished = false;
@@ -292,7 +298,7 @@ export default function OrderMenu() {
             setConfirmation(cData?.confirmation ?? {
               customer_name: discountPct ? form.customer_name.replace(/\([^()]*\)/g, " ").replace(/\s+/g, " ").trim() : form.customer_name,
               items: confirmedLines, total_cents: payTotal, subtotal_cents: total, discount_percent: discountPct,
-              sms_opt_in: form.sms_opt_in, has_phone: !!form.phone, pickup: drop, pickup_address: null,
+              sms_opt_in: form.sms_opt_in, has_phone: !!form.phone, pickup: drop, pickup_slot: pickupSlot, pickup_address: null,
             });
             setOrderRef({ order_id, checkout_token: checkoutToken });
             setQty({});
@@ -385,6 +391,12 @@ export default function OrderMenu() {
                         {drop.pickup_location}
                         {mapHref(drop.pickup_map_url) && <a href={mapHref(drop.pickup_map_url)!} target="_blank" rel="noopener noreferrer" className="ml-2 whitespace-nowrap text-primary underline underline-offset-2">view in map</a>}
                       </span>
+                    </li>
+                  )}
+                  {extraNoteText(drop) && (
+                    <li className="flex items-start gap-3">
+                      <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span>{extraNoteText(drop)}</span>
                     </li>
                   )}
                 </ul>
@@ -498,6 +510,19 @@ export default function OrderMenu() {
                         </label>
                         <SmsDisclosure id="checkout-sms-terms" className="mt-1 pl-8" />
                       </div>
+                      {pickupOptions.length > 0 && (
+                        <fieldset className="pt-2">
+                          <legend className="font-mono text-[13px] text-primary/60">pickup time</legend>
+                          <RadioGroup value={pickupSlot ?? ""} onValueChange={setPickupChoice} className="mt-2 gap-3">
+                            {pickupOptions.map((option, index) => (
+                              <label key={option} htmlFor={`checkout-pickup-${index}`} className="flex cursor-pointer items-center gap-3 font-mono text-[15px] text-primary">
+                                <RadioGroupItem id={`checkout-pickup-${index}`} value={option} className="h-5 w-5" />
+                                {option}
+                              </label>
+                            ))}
+                          </RadioGroup>
+                        </fieldset>
+                      )}
                     </div>
                   )}
 
@@ -655,7 +680,7 @@ function OrderConfirmation({ c, orderRef, menu, reduceMotion }: { c: Confirmatio
             {c.pickup && (
               <li className="flex items-start gap-3">
                 <Calendar className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>{pickupWhen(c.pickup)}</span>
+                <span>{pickupWhenFor(c.pickup, c.pickup_slot)}</span>
               </li>
             )}
             {where && (

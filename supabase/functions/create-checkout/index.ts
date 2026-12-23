@@ -3,6 +3,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { z } from "npm:zod@3";
 import { discountCents, findDiscount } from "../_shared/discount.ts";
 import { EMAIL_RE, US_PHONE_RE } from "../_shared/contact.ts";
+import { MAX_PICKUP_OPTION_LENGTH, parsePickupOptions, resolvePickupSlot } from "../_shared/pickup.ts";
 import { lineName, parseVariants } from "../_shared/variants.ts";
 
 const Body = z.object({
@@ -11,6 +12,7 @@ const Body = z.object({
   email: z.string().trim().max(254).regex(EMAIL_RE),
   phone: z.union([z.literal(""), z.string().trim().regex(US_PHONE_RE)]).optional().default(""),
   sms_opt_in: z.boolean().optional().default(false),
+  pickup_slot: z.string().max(MAX_PICKUP_OPTION_LENGTH + 20).optional(),
   items: z.array(z.object({ item_id: z.string().uuid(), variant_id: z.string().min(1).max(64).optional(), qty: z.number().int().min(1).max(50) })).min(1).max(40),
 });
 
@@ -37,6 +39,10 @@ Deno.serve(async (req) => {
     const live = !!drop && !drop.is_draft && drop.is_open && !!drop.opens_at && Date.parse(drop.opens_at) <= now
       && (!drop.closes_at || Date.parse(drop.closes_at) > now);
     if (!live) return json({ error: "Preorders are closed for this drop." }, 400);
+
+    // The chosen pickup time must be one of the drop's options; with none offered, nothing is stored.
+    const slot = resolvePickupSlot(parsePickupOptions(drop.pickup_options), input.pickup_slot);
+    if ("error" in slot) return json({ error: slot.error }, 409);
 
     // Merge repeated lines so per-order limits and stock checks can't be bypassed.
     // Limits and stock apply to the item as a whole, so its variations count together.
@@ -106,7 +112,7 @@ Deno.serve(async (req) => {
 
     const { data: order, error: oErr } = await db.from("orders").insert({
       drop_id: drop.id, customer_name: customerName, email: input.email, phone: input.phone, sms_opt_in: input.sms_opt_in,
-      items: lines, total_cents: total, subtotal_cents: subtotal, status: "pending",
+      items: lines, total_cents: total, subtotal_cents: subtotal, status: "pending", ...(slot.slot ? { pickup_slot: slot.slot } : {}),
       discount_code: discount?.code ?? null, discount_percent: discount?.percent ?? null,
     }).select("id").single();
     if (oErr) throw oErr;

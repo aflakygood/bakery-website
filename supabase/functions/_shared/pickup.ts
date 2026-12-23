@@ -39,3 +39,23 @@ export function pickupWhen(drop: PickupFields) {
   if (!drop.pickup_date) return drop.pickup_info;
   return ["pickup", formatTimeRange(drop.pickup_start, drop.pickup_end), formatPickupDate(drop.pickup_date)].filter(Boolean).join(" ");
 }
+
+// Pickup time choices the owner offers for one drop (e.g. "Friday Dec 25th 10am - 12pm pickup").
+// Empty = customers get no choice and the drop's single pickup time applies. The first option is the default.
+export const MAX_PICKUP_OPTIONS = 6;
+export const MAX_PICKUP_OPTION_LENGTH = 100;
+
+export function parsePickupOptions(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((v): v is string => typeof v === "string").map((v) => v.trim()).filter(Boolean);
+}
+
+// The slot to store on an order. No options -> no slot; no choice made -> the default (first) option.
+export function resolvePickupSlot(options: string[], requested: string | null | undefined): { slot: string | null } | { error: string } {
+  if (!options.length) return { slot: null };
+  const slot = requested?.trim() || options[0];
+  return options.includes(slot) ? { slot } : { error: "The pickup times changed. Please refresh the page and choose again." };
+}
+
+// What to show as the pickup time: the customer's chosen option, else the drop's own date and time.
+export const pickupWhenFor = (drop: PickupFields, slot: string | null | undefined) => slot?.trim() || pickupWhen(drop);

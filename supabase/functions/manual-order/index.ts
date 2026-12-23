@@ -5,6 +5,7 @@ import { EMAIL_RE } from "../_shared/contact.ts";
 import { discountCents } from "../_shared/discount.ts";
 import { sendOrderEmail } from "../_shared/email.ts";
 import { buildManualLines } from "../_shared/manualOrder.ts";
+import { MAX_PICKUP_OPTION_LENGTH, parsePickupOptions, resolvePickupSlot } from "../_shared/pickup.ts";
 
 const Line = z.object({
   item_id: z.string().uuid().optional(),
@@ -26,6 +27,7 @@ const Body = z.discriminatedUnion("action", [
     source: z.enum(["whatsapp", "instagram", "phone", "other"]),
     discount_percent: z.number().int().min(0).max(100).optional().default(0),
     payment: z.union([z.literal("unpaid"), Method]),
+    pickup_slot: z.string().max(MAX_PICKUP_OPTION_LENGTH + 20).optional(),
     lines: z.array(Line).min(1).max(40),
   }),
   z.object({ action: z.literal("mark_paid"), order_id: z.string().uuid(), payment_method: Method }),
@@ -67,6 +69,9 @@ Deno.serve(async (req) => {
     const { data: drop } = await db.from("drops").select("*").eq("is_draft", false).order("created_at", { ascending: false }).limit(1).maybeSingle();
     if (!drop || drop.id !== input.drop_id) return json({ error: "That is no longer the current drop. Refresh the page." }, 409);
 
+    const slot = resolvePickupSlot(parsePickupOptions(drop.pickup_options), input.pickup_slot);
+    if ("error" in slot) return json({ error: slot.error }, 409);
+
     const { data: menu, error: menuError } = await db.from("drop_items").select("id, name, variants").eq("drop_id", drop.id).eq("archived", false);
     if (menuError) throw menuError;
     const built = buildManualLines(menu ?? [], input.lines);
@@ -79,6 +84,7 @@ Deno.serve(async (req) => {
       drop_id: drop.id, customer_name: input.customer_name, email: input.email, phone: input.phone, sms_opt_in: false,
       items: built.lines, total_cents: total, subtotal_cents: subtotal, discount_percent: input.discount_percent || null,
       status: paid ? "paid" : "unpaid", payment_method: paid ? input.payment : null, source: input.source, is_test: false,
+      ...(slot.slot ? { pickup_slot: slot.slot } : {}),
     }).select("id").single();
     if (orderError) throw orderError;
 
@@ -87,7 +93,7 @@ Deno.serve(async (req) => {
       customer_name: input.customer_name,
       items: built.lines.map(({ name, qty, price_cents }) => ({ name, qty, price_cents })),
       subtotal_cents: subtotal, total_cents: total, discount_percent: input.discount_percent || null,
-      pickup: drop, pickup_address: address?.value ?? null, paid,
+      pickup: drop, pickup_address: address?.value ?? null, paid, pickup_slot: slot.slot,
     });
     return json({ ok: true, order_id: order.id, email_sent: emailSent });
   } catch (e) {

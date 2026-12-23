@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import type { Session } from "@supabase/supabase-js";
 import { isSupabaseConfigured, supabase } from "@/integrations/supabase/client";
-import { pickupWhen, type PickupFields } from "@/lib/pickup";
-import { dropPhase, useNow, type DropSchedule } from "@/lib/drop";
+import { MAX_PICKUP_OPTION_LENGTH, MAX_PICKUP_OPTIONS, parsePickupOptions, pickupWhen, type PickupFields } from "@/lib/pickup";
+import { dropPhase, EXTRA_NOTE_MAX, extraNoteText, useNow, type DropSchedule } from "@/lib/drop";
 import { itemImage } from "@/lib/itemImage";
 import { mapHref } from "@/lib/maps";
 import { usePageMeta } from "@/lib/seo";
@@ -17,11 +17,11 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 
-type Order = { id: string; customer_name: string; email: string; phone: string; sms_opt_in: boolean; items: { item_id?: string; name: string; qty: number; price_cents?: number; custom?: boolean }[]; total_cents: number; discount_code: string | null; discount_percent: number | null; status: string; source?: string; payment_method?: string | null; is_test: boolean; created_at: string };
+type Order = { id: string; customer_name: string; email: string; phone: string; sms_opt_in: boolean; items: { item_id?: string; name: string; qty: number; price_cents?: number; custom?: boolean }[]; total_cents: number; discount_code: string | null; discount_percent: number | null; status: string; source?: string; payment_method?: string | null; pickup_slot?: string | null; is_test: boolean; created_at: string };
 type Item = { id: string; name: string; description: string; ingredients: string; price_cents: number; variants?: Variant[]; total_qty: number; min_per_order: number; max_per_order: number; sort: number; image_url: string | null; group_id: string | null; archived: boolean };
 // Items in a stock group share the group's spots instead of having their own.
 type Group = { id: string; name: string; total_qty: number; sort: number };
-type Drop = PickupFields & DropSchedule & { id: string; title: string; is_draft?: boolean; cover_url?: string | null; pickup_map_url?: string | null };
+type Drop = PickupFields & DropSchedule & { id: string; title: string; is_draft?: boolean; cover_url?: string | null; pickup_map_url?: string | null; extra_note?: string | null; extra_note_enabled?: boolean | null; pickup_options?: unknown };
 
 // <input type="datetime-local"> works in the admin's local time; the database stores UTC.
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -34,7 +34,7 @@ const fromLocalInput = (value: string) => (value ? new Date(value).toISOString()
 const phaseLabel = { upcoming: "not live yet", open: "taking preorders", ended: "ended (shows sold out)", closed: "closed early" } as const;
 
 // cover_url is "" when the drop uses the site's default cover.
-type DropDraft = { title: string; cover_url: string; opens_at: string; closes_at: string; pickup_date: string; pickup_start: string; pickup_end: string; pickup_location: string; pickup_map_url: string };
+type DropDraft = { title: string; cover_url: string; opens_at: string; closes_at: string; pickup_date: string; pickup_start: string; pickup_end: string; pickup_location: string; pickup_map_url: string; extra_note: string; extra_note_enabled: boolean; pickup_options: string[] };
 // group is the key of a GroupRow, or "" when the item has its own spots.
 // variants: optional sizes/options, each with its own price; when present they replace the single price.
 type VariantDraft = { id: string; label: string; price: string };
@@ -53,6 +53,9 @@ const dropDraftOf = (d: Drop): DropDraft => ({
   pickup_end: d.pickup_end?.slice(0, 5) ?? "",
   pickup_location: d.pickup_location ?? "",
   pickup_map_url: d.pickup_map_url ?? "",
+  extra_note: d.extra_note ?? "",
+  extra_note_enabled: !!d.extra_note_enabled,
+  pickup_options: parsePickupOptions(d.pickup_options),
 });
 const itemDraftOf = (i: Item): ItemDraft => ({
   name: i.name,
@@ -253,7 +256,7 @@ export default function Admin() {
   const save = async () => {
     if (!drop || !dropDraft) return;
     const base = dropDraftOf(drop);
-    const dropPatch: Record<string, string | null> = {};
+    const dropPatch: Record<string, string | boolean | string[] | null> = {};
     const title = dropDraft.title.trim();
     if (!title) return setNotice({ ok: false, text: "give the drop a title." });
     if (title.length > 80) return setNotice({ ok: false, text: "drop title is too long (80 characters max)." });
@@ -268,6 +271,15 @@ export default function Admin() {
     if (mapUrl && !mapHref(mapUrl)) return setNotice({ ok: false, text: "the google maps link must start with https://." });
     if (mapUrl !== base.pickup_map_url) dropPatch.pickup_map_url = mapUrl ? mapHref(mapUrl) : null;
     if (dropDraft.cover_url !== base.cover_url) dropPatch.cover_url = dropDraft.cover_url || null;
+    const extraNote = dropDraft.extra_note.trim();
+    if (extraNote.length > EXTRA_NOTE_MAX) return setNotice({ ok: false, text: `the extra line is too long (${EXTRA_NOTE_MAX} characters max).` });
+    if (extraNote !== base.extra_note.trim()) dropPatch.extra_note = extraNote || null;
+    if (dropDraft.extra_note_enabled !== base.extra_note_enabled) dropPatch.extra_note_enabled = dropDraft.extra_note_enabled;
+    const pickupOptions = parsePickupOptions(dropDraft.pickup_options);
+    if (pickupOptions.length > MAX_PICKUP_OPTIONS) return setNotice({ ok: false, text: `at most ${MAX_PICKUP_OPTIONS} pickup times.` });
+    if (pickupOptions.some((o) => o.length > MAX_PICKUP_OPTION_LENGTH)) return setNotice({ ok: false, text: `a pickup time is too long (${MAX_PICKUP_OPTION_LENGTH} characters max).` });
+    if (new Set(pickupOptions.map((o) => o.toLowerCase())).size !== pickupOptions.length) return setNotice({ ok: false, text: "two pickup times are the same." });
+    if (!same(pickupOptions, base.pickup_options)) dropPatch.pickup_options = pickupOptions;
     if (dropDraft.opens_at && dropDraft.closes_at && dropDraft.closes_at <= dropDraft.opens_at)
       return setNotice({ ok: false, text: "closes must be after opens." });
 
@@ -618,9 +630,42 @@ export default function Admin() {
                 <input type="url" inputMode="url" className={field} value={dropDraft.pickup_map_url} placeholder="https://maps.app.goo.gl/…"
                   onChange={(event) => editDrop({ pickup_map_url: event.target.value })} />
               </label>
+              <label className="mt-4 flex items-center gap-2 font-mono text-[11px] text-primary/60">
+                <input type="checkbox" className="h-4 w-4 accent-[hsl(var(--primary))]" checked={dropDraft.extra_note_enabled} onChange={(event) => editDrop({ extra_note_enabled: event.target.checked })} />
+                show an extra line under the location (optional, for this drop only)
+              </label>
+              <label className="mt-2 block font-mono text-[11px] text-primary/60">extra line
+                <input className={field} maxLength={EXTRA_NOTE_MAX} value={dropDraft.extra_note} placeholder="e.g. extra pickup time: sunday 2–4 pm"
+                  onChange={(event) => editDrop({ extra_note: event.target.value })} />
+              </label>
+              {dropDraft.extra_note_enabled && !dropDraft.extra_note.trim() && (
+                <p className="mt-1 font-mono text-[11px] text-primary/60">nothing is shown until you type the line.</p>
+              )}
+              <p className="mt-4 font-mono text-[11px] text-primary/60">pickup time choices at checkout (optional). the first one is selected by default. leave empty for no choice.</p>
+              {dropDraft.pickup_options.length > 0 && (
+                <ul className="mt-1 space-y-2">
+                  {dropDraft.pickup_options.map((option, index) => (
+                    <li key={index} className="grid grid-cols-[1fr_auto] items-center gap-2">
+                      <input className={field} value={option} maxLength={MAX_PICKUP_OPTION_LENGTH} placeholder="e.g. Friday Dec 25th 10am - 12pm pickup"
+                        aria-label={`pickup time ${index + 1}`}
+                        onChange={(event) => editDrop({ pickup_options: dropDraft.pickup_options.map((o, i) => (i === index ? event.target.value : o)) })} />
+                      <button onClick={() => editDrop({ pickup_options: dropDraft.pickup_options.filter((_, i) => i !== index) })}
+                        aria-label={`remove pickup time ${option.trim() || index + 1}`}
+                        className="font-mono text-[11px] text-destructive underline">remove</button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {dropDraft.pickup_options.length < MAX_PICKUP_OPTIONS && (
+                <button onClick={() => editDrop({ pickup_options: [...dropDraft.pickup_options, ""] })}
+                  className="mt-2 w-full rounded-md border border-dashed border-primary/40 py-1.5 font-mono text-[11px] text-primary">
+                  + add pickup time
+                </button>
+              )}
               <p className="mt-2 font-mono text-[12px] text-primary/70">
                 preview: {pickupWhen({ ...drop, pickup_date: dropDraft.pickup_date || null, pickup_start: dropDraft.pickup_start || null, pickup_end: dropDraft.pickup_end || null })}
                 {dropDraft.pickup_location ? ` · ${dropDraft.pickup_location}` : ""}
+                {extraNoteText({ extra_note: dropDraft.extra_note, extra_note_enabled: dropDraft.extra_note_enabled }) ? ` · ${dropDraft.extra_note.trim()}` : ""}
               </p>
             </>)}
             <p className="mt-6 font-mono text-[11px] text-primary/60">stock groups. items in a group share its spots, and all of them sell out together.</p>
@@ -829,7 +874,7 @@ export default function Admin() {
           )}
         </AlertDialog>
 
-        {tab === "current" && drop && !drop.is_draft && <ManualOrder dropId={drop.id} items={items} onAdded={() => void load(false)} />}
+        {tab === "current" && drop && !drop.is_draft && <ManualOrder dropId={drop.id} items={items} pickupOptions={parsePickupOptions(drop.pickup_options)} onAdded={() => void load(false)} />}
 
         {tab === "current" && <section className={box}>
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -844,6 +889,7 @@ export default function Admin() {
                   <p className="font-bold"><OrderTags order={order} />{order.customer_name} · ${(order.total_cents / 100).toFixed(2)}{discountNote(order)}</p>
                   <p className="text-primary/70"><span className="normal-case">{[order.email, order.phone].filter(Boolean).join(" · ")}</span>{order.sms_opt_in ? " · opted in to phone updates" : ""}</p>
                   <p className="text-primary/70">{lineSummary(order)}</p>
+                  {order.pickup_slot && <p className="font-bold">pickup: {order.pickup_slot}</p>}
                 </div>
                 {order.status === "picked_up" ? <span className="text-primary/50">picked up</span>
                   : order.status === "unpaid" ? <MarkPaid orderId={order.id} customer={order.customer_name} onPaid={() => void load(false)} />

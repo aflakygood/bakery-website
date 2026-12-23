@@ -11,6 +11,14 @@ export function dropPhase(d: DropSchedule, now = Date.now()): DropPhase {
   return d.is_open ? "open" : "closed";
 }
 
+export const EXTRA_NOTE_MAX = 200;
+
+// The owner's optional extra line for a drop; only shown when it's switched on and has text.
+export function extraNoteText(d: { extra_note?: string | null; extra_note_enabled?: boolean | null } | null | undefined): string | null {
+  const text = d?.extra_note?.trim();
+  return d?.extra_note_enabled && text ? text : null;
+}
+
 // "the drop's name · pickup date"; drops without a pickup date fall back to the day they were created.
 export function pastDropTitle(drop: { title: string; pickup_date: string | null; created_at: string }) {
   const name = drop.title?.trim() || "this week's drop";

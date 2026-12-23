@@ -120,6 +120,21 @@ describe("manual order form", () => {
     await waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith("manual-order", { body: expect.objectContaining({ action: "create", payment: "zelle", discount_percent: 0 }) }));
   });
 
+  it("lets the owner pick one of the drop's pickup times, defaulting to the first, and records it", async () => {
+    const times = ["Friday Dec 25th 10am - 12pm pickup", "Thursday Dec 24th 2pm - 4pm pickup"];
+    render(<ManualOrder dropId="drop1" items={items} pickupOptions={times} onAdded={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "+ add order" }));
+    expect(screen.getByLabelText("pickup time")).toHaveValue(times[0]);
+    fillContact();
+    fireEvent.change(screen.getByLabelText("quantity of sourdough"), { target: { value: "1" } });
+    fireEvent.change(screen.getByLabelText("pickup time"), { target: { value: times[1] } });
+    fireEvent.click(screen.getByRole("button", { name: "preview order" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent(`pickup: ${times[1]}`);
+    fireEvent.click(within(dialog).getByRole("button", { name: "confirm order" }));
+    await waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith("manual-order", { body: expect.objectContaining({ action: "create", pickup_slot: times[1] }) }));
+  });
+
   it("warns when an item goes over its remaining stock, in the form and the preview, but still lets the order through", async () => {
     render(<ManualOrder dropId="drop1" items={items} onAdded={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "+ add order" }));

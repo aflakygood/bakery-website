@@ -1,5 +1,5 @@
 import nodemailer from "npm:nodemailer@6.9.16";
-import { formatPickupDate, pickupWhen, type PickupFields } from "./pickup.ts";
+import { formatPickupDate, pickupWhenFor, type PickupFields } from "./pickup.ts";
 
 export type OrderEmail = {
   customer_name: string;
@@ -8,6 +8,8 @@ export type OrderEmail = {
   total_cents: number;
   discount_percent: number | null;
   pickup: PickupFields | null;
+  // The pickup time the customer chose; replaces the drop's single pickup time when the drop offers choices.
+  pickup_slot?: string | null;
   pickup_address: string | null;
   // false for manual orders recorded before payment: the total is shown as due instead of paid.
   paid?: boolean;
@@ -24,9 +26,10 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "
 
 export function orderEmail(o: OrderEmail) {
   const name = o.customer_name.trim();
-  const when = o.pickup ? pickupWhen(o.pickup).replace(/\u00a0/g, " ").toLowerCase() : "";
+  const when = o.pickup ? pickupWhenFor(o.pickup, o.pickup_slot).replace(/\u00a0/g, " ").toLowerCase() : "";
   const where = o.pickup_address ?? o.pickup?.pickup_location ?? "";
-  const date = o.pickup?.pickup_date ? formatPickupDate(o.pickup.pickup_date).toLowerCase() : "";
+  // A chosen pickup time can fall on a different day than the drop's date, so the subject then carries no date.
+  const date = o.pickup?.pickup_date && !o.pickup_slot?.trim() ? formatPickupDate(o.pickup.pickup_date).toLowerCase() : "";
   const subject = date ? `you're in! pickup ${date} · a flaky good.` : "you're in! · a flaky good.";
   const discount = o.discount_percent ? o.subtotal_cents - o.total_cents : 0;
   const totalLabel = o.paid === false ? "total due" : "total paid";

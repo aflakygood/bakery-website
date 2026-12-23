@@ -128,3 +128,25 @@ with the combined quantity of each menu item (variations broken out, free-form c
 items listed separately). Test orders and abandoned checkouts are left out. The browser
 sends only the drop id; the owner role is checked in the function and the recipient
 (`ORDERS_EMAIL` in `_shared/ordersSummary.ts`) is fixed there.
+
+## Extra pickup line
+
+Apply `drizzle/migrations/0025_drop_extra_note.sql` **before** publishing the frontend
+(it adds `drops.extra_note` and `drops.extra_note_enabled`). In the admin drop details, tick
+"show an extra line under the location", type the text (200 characters max) and save. It shows
+under the pickup location on the homepage drop card and the preorder page, only while the box is
+ticked and the text is not empty. It belongs to that drop alone: new and planned drops start with
+it off.
+
+## Pickup time choices
+
+Apply `drizzle/migrations/0026_pickup_slots.sql` **before** deploying the edge functions or
+publishing the frontend (it adds `drops.pickup_options` and `orders.pickup_slot`), then redeploy
+`create-checkout`, `confirm-order`, `manual-order` and `email-orders`. In the admin drop details,
+add up to 6 pickup times under "pickup time choices". When a drop has any, checkout shows them as
+radio buttons (the first is selected by default); with none, checkout is unchanged. The chosen time
+is stored on the order, validated server-side against the drop's list, shown on the confirmation
+screen and in the customer's email (which then has no date in its subject), in the current drop's
+orders list, in the manual order form, and in the "email all orders" summary, which also adds a
+"to make" list per pickup time. Previous-drops lists don't show it. Each drop has its own list, so
+new and planned drops start with none.

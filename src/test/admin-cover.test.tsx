@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Admin from "@/pages/Admin";
 
-const db = vi.hoisted(() => ({ cover_url: null as string | null, map: null as string | null, dropUpdates: vi.fn(), upload: vi.fn() }));
+const db = vi.hoisted(() => ({ cover_url: null as string | null, map: null as string | null, note: null as string | null, noteOn: false, pickupOptions: [] as string[], dropUpdates: vi.fn(), upload: vi.fn() }));
 
 vi.mock("@/integrations/supabase/client", () => ({
   isSupabaseConfigured: true,
@@ -23,6 +23,7 @@ vi.mock("@/integrations/supabase/client", () => ({
       const result = () => table === "drops"
         ? { data: {
           id: "drop", title: "this week", is_open: true, opens_at: null, closes_at: null, cover_url: db.cover_url, pickup_map_url: db.map,
+          extra_note: db.note, extra_note_enabled: db.noteOn, pickup_options: db.pickupOptions,
           pickup_date: null, pickup_start: null, pickup_end: null, pickup_location: "",
         }, error: null }
         : { data: [], error: null };
@@ -34,7 +35,13 @@ vi.mock("@/integrations/supabase/client", () => ({
         order: vi.fn(() => query),
         update: vi.fn((values: Record<string, unknown>) => { patch = values; return query; }),
         then: (resolve: (value: unknown) => unknown) => {
-          if (patch && table === "drops") { db.dropUpdates(patch); if ("cover_url" in patch) db.cover_url = patch.cover_url as string | null; }
+          if (patch && table === "drops") {
+            db.dropUpdates(patch);
+            if ("cover_url" in patch) db.cover_url = patch.cover_url as string | null;
+            if ("extra_note" in patch) db.note = patch.extra_note as string | null;
+            if ("extra_note_enabled" in patch) db.noteOn = patch.extra_note_enabled as boolean;
+            if ("pickup_options" in patch) db.pickupOptions = patch.pickup_options as string[];
+          }
           return Promise.resolve(result()).then(resolve);
         },
         maybeSingle: vi.fn(async () => result()),
@@ -47,6 +54,9 @@ vi.mock("@/integrations/supabase/client", () => ({
 beforeEach(() => {
   db.cover_url = null;
   db.map = null;
+  db.note = null;
+  db.noteOn = false;
+  db.pickupOptions = [];
   db.dropUpdates.mockClear();
   db.upload.mockClear();
   vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:preview", revokeObjectURL: vi.fn() }));
@@ -101,6 +111,61 @@ describe("admin pickup map link", () => {
     fireEvent.change(await screen.findByLabelText(/google maps link/), { target: { value: "javascript:alert(1)" } });
     fireEvent.click(screen.getByRole("button", { name: "save changes" }));
     expect(await screen.findByRole("status")).toHaveTextContent("the google maps link must start with https://.");
+    expect(db.dropUpdates).not.toHaveBeenCalled();
+  });
+});
+
+describe("admin extra pickup line", () => {
+  it("saves the text and the checkbox, trimming the text and clearing it when emptied", async () => {
+    render(<Admin />);
+    fireEvent.click(await screen.findByLabelText(/show an extra line/));
+    fireEvent.change(screen.getByLabelText("extra line"), { target: { value: "  extra pickup: sunday 2-4 pm " } });
+    fireEvent.click(screen.getByRole("button", { name: "save changes" }));
+    await waitFor(() => expect(db.dropUpdates).toHaveBeenCalledWith({ extra_note: "extra pickup: sunday 2-4 pm", extra_note_enabled: true }));
+    fireEvent.change(await screen.findByLabelText("extra line"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "save changes" }));
+    await waitFor(() => expect(db.dropUpdates).toHaveBeenCalledWith({ extra_note: null }));
+  });
+
+  it("starts from what is saved, and only unchecking turns the line off", async () => {
+    db.note = "bring a bag";
+    db.noteOn = true;
+    render(<Admin />);
+    const box = await screen.findByLabelText(/show an extra line/);
+    expect(box).toBeChecked();
+    expect(screen.getByLabelText("extra line")).toHaveValue("bring a bag");
+    fireEvent.click(box);
+    fireEvent.click(screen.getByRole("button", { name: "save changes" }));
+    await waitFor(() => expect(db.dropUpdates).toHaveBeenCalledWith({ extra_note_enabled: false }));
+  });
+});
+
+describe("admin pickup time choices", () => {
+  const FRI = "Friday Dec 25th 10am - 12pm pickup";
+  const THU = "Thursday Dec 24th 2pm - 4pm pickup";
+
+  it("saves the typed times in order (dropping blank rows), and removing one saves the rest", async () => {
+    render(<Admin />);
+    fireEvent.click(await screen.findByRole("button", { name: "+ add pickup time" }));
+    fireEvent.click(screen.getByRole("button", { name: "+ add pickup time" }));
+    fireEvent.click(screen.getByRole("button", { name: "+ add pickup time" }));
+    fireEvent.change(screen.getByLabelText("pickup time 1"), { target: { value: `  ${FRI} ` } });
+    fireEvent.change(screen.getByLabelText("pickup time 2"), { target: { value: THU } });
+    fireEvent.click(screen.getByRole("button", { name: "save changes" }));
+    await waitFor(() => expect(db.dropUpdates).toHaveBeenCalledWith({ pickup_options: [FRI, THU] }));
+    fireEvent.click(await screen.findByRole("button", { name: `remove pickup time ${FRI}` }));
+    fireEvent.click(screen.getByRole("button", { name: "save changes" }));
+    await waitFor(() => expect(db.dropUpdates).toHaveBeenLastCalledWith({ pickup_options: [THU] }));
+  });
+
+  it("starts from what is saved and refuses two identical times", async () => {
+    db.pickupOptions = [FRI];
+    render(<Admin />);
+    expect(await screen.findByLabelText("pickup time 1")).toHaveValue(FRI);
+    fireEvent.click(screen.getByRole("button", { name: "+ add pickup time" }));
+    fireEvent.change(screen.getByLabelText("pickup time 2"), { target: { value: FRI.toUpperCase() } });
+    fireEvent.click(screen.getByRole("button", { name: "save changes" }));
+    expect(await screen.findByText("two pickup times are the same.")).toBeInTheDocument();
     expect(db.dropUpdates).not.toHaveBeenCalled();
   });
 });

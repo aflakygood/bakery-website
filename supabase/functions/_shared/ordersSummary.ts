@@ -1,6 +1,6 @@
 // Builds the "all orders in a drop" email the owner can send to herself: every order, then the
 // combined quantity of each menu item so it is clear how much to make. Pure (no network), so it is unit-testable.
-import { formatPickupDate, pickupWhen, type PickupFields } from "./pickup.ts";
+import { formatPickupDate, parsePickupOptions, pickupWhen, type PickupFields } from "./pickup.ts";
 import { parseVariants } from "./variants.ts";
 
 // The only place the summary is ever sent; the browser cannot choose a recipient.
@@ -10,10 +10,10 @@ export type SummaryLine = { item_id?: string; variant_id?: string; name: string;
 export type SummaryOrder = {
   id: string; customer_name: string; email: string; phone: string; items: SummaryLine[];
   subtotal_cents: number | null; total_cents: number; discount_code: string | null; discount_percent: number | null;
-  status: string; source?: string | null; payment_method?: string | null; created_at: string;
+  status: string; source?: string | null; payment_method?: string | null; pickup_slot?: string | null; created_at: string;
 };
 export type SummaryMenuItem = { id: string; name: string; variants: unknown; sort: number };
-export type SummaryDrop = PickupFields & { title: string };
+export type SummaryDrop = PickupFields & { title: string; pickup_options?: unknown };
 
 const GREEN = "#1f5133";
 const CREAM = "#fffef3";
@@ -88,8 +88,19 @@ export function orderTags(o: Pick<SummaryOrder, "status" | "source" | "payment_m
   return tags;
 }
 
+// Orders split by the pickup time the customer chose, in the drop's option order; orders with no choice come last.
+export function pickupGroups(orders: SummaryOrder[], options: string[]) {
+  const slotOf = (o: SummaryOrder) => o.pickup_slot?.trim() || "";
+  const rank = (slot: string) => (slot === "" ? Infinity : options.includes(slot) ? options.indexOf(slot) : options.length);
+  return [...new Set(orders.map(slotOf))].sort((a, b) => rank(a) - rank(b))
+    .map((slot) => ({ slot, orders: orders.filter((o) => slotOf(o) === slot) }));
+}
+
 export function ordersSummaryEmail(drop: SummaryDrop, orders: SummaryOrder[], menu: SummaryMenuItem[]) {
   const production = productionTotals(orders, menu);
+  const groups = pickupGroups(orders, parsePickupOptions(drop.pickup_options));
+  // Only worth splitting the totals when customers actually picked different pickup times.
+  const byPickup = groups.length > 1 ? groups.map((g) => ({ ...g, production: productionTotals(g.orders, menu) })) : [];
   const received = orders.filter((o) => o.status !== "unpaid").reduce((n, o) => n + o.total_cents, 0);
   const owed = orders.filter((o) => o.status === "unpaid").reduce((n, o) => n + o.total_cents, 0);
   const unpaidCount = orders.filter((o) => o.status === "unpaid").length;
@@ -109,6 +120,11 @@ export function ordersSummaryEmail(drop: SummaryDrop, orders: SummaryOrder[], me
     return { subtotal, off };
   };
 
+  const productionLines = (p: Production) => [
+    ...p.groups.flatMap((g) => [`${g.name}: ${g.total}`, ...g.parts.map((part) => `    ${part.label}: ${part.qty}`)]),
+    ...(p.custom.length ? ["", "custom items (not on the menu)", ...p.custom.map((c) => `${c.name}: ${c.qty}`)] : []),
+  ];
+
   const text = [
     "a flaky good. · orders summary",
     title,
@@ -123,6 +139,7 @@ export function ordersSummaryEmail(drop: SummaryDrop, orders: SummaryOrder[], me
         `${i + 1}. ${o.customer_name.trim()} · placed ${placed(o.created_at)}`,
         `   ${[o.email, o.phone].filter(Boolean).join(" · ")}`,
         `   ${orderTags(o).join(" · ")}`,
+        ...(o.pickup_slot ? [`   pickup: ${o.pickup_slot}`] : []),
         ...o.items.map((l) => `   ${l.qty} x ${l.name}${l.price_cents != null ? `  ${money(l.qty * l.price_cents)}` : ""}`),
         ...(off ? [`   subtotal  ${money(subtotal)}`, `   ${o.discount_percent}% discount${o.discount_code ? ` (${o.discount_code})` : ""}  -${money(off)}`] : []),
         `   ${o.status === "unpaid" ? "total due" : "total"}  ${money(o.total_cents)}`,
@@ -130,10 +147,16 @@ export function ordersSummaryEmail(drop: SummaryDrop, orders: SummaryOrder[], me
     }),
     "",
     "TOTAL TO MAKE",
-    ...production.groups.flatMap((g) => [`${g.name}: ${g.total}`, ...g.parts.map((p) => `    ${p.label}: ${p.qty}`)]),
-    ...(production.custom.length ? ["", "custom items (not on the menu)", ...production.custom.map((c) => `${c.name}: ${c.qty}`)] : []),
+    ...productionLines(production),
     "",
     `${noun(production.units, "item")} in total`,
+    ...byPickup.flatMap((g) => [
+      "",
+      `TO MAKE FOR ${g.slot ? `PICKUP: ${g.slot}` : "NO PICKUP TIME CHOSEN"} (${noun(g.orders.length, "order")})`,
+      ...productionLines(g.production),
+      "",
+      `${noun(g.production.units, "item")} for this pickup time`,
+    ]),
   ].join("\n");
 
   const cell = (left: string, right: string, style = "") =>
@@ -148,6 +171,7 @@ export function ordersSummaryEmail(drop: SummaryDrop, orders: SummaryOrder[], me
       <div style="font-size:15px;font-weight:900;">${i + 1}. ${esc(o.customer_name.trim())} <span style="font-weight:400;font-size:12px;color:#5b7a66;">placed ${esc(placed(o.created_at))}</span></div>
       <div style="font-size:12px;color:#5b7a66;padding:2px 0 6px;">${esc([o.email, o.phone].filter(Boolean).join(" · "))}</div>
       <div>${orderTags(o).map(tag).join("")}</div>
+      ${o.pickup_slot ? `<div style="font-size:13px;font-weight:900;padding:0 0 6px;">pickup: ${esc(o.pickup_slot)}</div>` : ""}
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:14px;color:${GREEN};">
         ${o.items.map((l) => cell(`${l.qty} &times; ${esc(l.name)}`, l.price_cents != null ? money(l.qty * l.price_cents) : "")).join("")}
         ${off ? cell("subtotal", money(subtotal), "color:#5b7a66;") + cell(`${o.discount_percent}% discount${o.discount_code ? ` (${esc(o.discount_code)})` : ""}`, `&minus;${money(off)}`, "color:#5b7a66;") : ""}
@@ -155,12 +179,19 @@ export function ordersSummaryEmail(drop: SummaryDrop, orders: SummaryOrder[], me
       </table></td></tr>`;
   }).join("");
 
-  const makeRows = production.groups.map((g) =>
+  const makeRows = (p: Production) => p.groups.map((g) =>
     cell(`<strong>${esc(g.name)}</strong>`, `<strong style="font-size:18px;">${g.total}</strong>`, "padding-top:8px;")
-    + g.parts.map((p) => cell(`&nbsp;&nbsp;&nbsp;${esc(p.label)}`, String(p.qty), "color:#5b7a66;font-size:13px;")).join("")).join("");
-  const customRows = production.custom.length
-    ? `<tr><td colspan="2" style="padding:14px 0 2px;font-size:12px;color:#5b7a66;">custom items (not on the menu)</td></tr>${production.custom.map((c) => cell(esc(c.name), `<strong>${c.qty}</strong>`)).join("")}`
-    : "";
+    + g.parts.map((part) => cell(`&nbsp;&nbsp;&nbsp;${esc(part.label)}`, String(part.qty), "color:#5b7a66;font-size:13px;")).join("")).join("")
+    + (p.custom.length
+      ? `<tr><td colspan="2" style="padding:14px 0 2px;font-size:12px;color:#5b7a66;">custom items (not on the menu)</td></tr>${p.custom.map((c) => cell(esc(c.name), `<strong>${c.qty}</strong>`)).join("")}`
+      : "");
+  const makeBox = (heading: string, p: Production, closing: string) => `<tr><td style="height:16px;"></td></tr>
+  <tr><td style="background:${LAVENDER};border-radius:6px;padding:20px 22px;">
+    <div style="font-size:18px;font-weight:900;padding-bottom:6px;">${esc(heading)}</div>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:15px;color:${GREEN};">${makeRows(p)}
+      ${cell(`<strong>${esc(closing)}</strong>`, "", "padding-top:12px;border-top:1px solid #c9cde0;")}
+    </table>
+  </td></tr>`;
 
   const html = `<!doctype html><html><body style="margin:0;padding:0;background:${CREAM};">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${CREAM};"><tr><td align="center" style="padding:32px 16px;">
@@ -173,13 +204,8 @@ export function ordersSummaryEmail(drop: SummaryDrop, orders: SummaryOrder[], me
     <div style="font-size:18px;font-weight:900;padding:12px 0 0;">orders (${orders.length})</div>
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0">${orderBlocks || `<tr><td style="padding:14px 0;font-size:14px;">no orders yet.</td></tr>`}</table>
   </td></tr>
-  <tr><td style="height:16px;"></td></tr>
-  <tr><td style="background:${LAVENDER};border-radius:6px;padding:20px 22px;">
-    <div style="font-size:18px;font-weight:900;padding-bottom:6px;">total to make</div>
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:15px;color:${GREEN};">${makeRows}${customRows}
-      ${cell(`<strong>${noun(production.units, "item")} in total</strong>`, "", "padding-top:12px;border-top:1px solid #c9cde0;")}
-    </table>
-  </td></tr>
+  ${makeBox("total to make", production, `${noun(production.units, "item")} in total`)}
+  ${byPickup.map((g) => makeBox(`to make · ${g.slot ? `pickup: ${g.slot}` : "no pickup time chosen"} (${noun(g.orders.length, "order")})`, g.production, `${noun(g.production.units, "item")} for this pickup time`)).join("")}
   <tr><td style="font-size:12px;color:#5b7a66;padding-top:20px;">a flaky good. &middot; sent from the admin page</td></tr>
 </table></td></tr></table></body></html>`;
 
