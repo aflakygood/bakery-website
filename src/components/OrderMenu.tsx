@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
-import { Calendar, Info, MapPin, Minus, Plus, Check, X, Trash2 } from "lucide-react";
+import { Calendar, Snowflake, MapPin, Minus, Plus, Check, X, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -395,7 +395,7 @@ export default function OrderMenu() {
                   )}
                   {extraNoteText(drop) && (
                     <li className="flex items-start gap-3">
-                      <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                      <Snowflake className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                       <span>{extraNoteText(drop)}</span>
                     </li>
                   )}

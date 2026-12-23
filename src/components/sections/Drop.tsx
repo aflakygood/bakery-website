@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Calendar, Info, MapPin, ArrowRight } from "lucide-react";
+import { Calendar, Snowflake, MapPin, ArrowRight } from "lucide-react";
 import { isSupabaseConfigured, supabase } from "@/integrations/supabase/client";
 import { pickupWhen, type PickupFields } from "@/lib/pickup";
 import { closesLabel, dropPhase, extraNoteText, useNow, type DropSchedule } from "@/lib/drop";
@@ -55,7 +55,7 @@ export default function Drop() {
             </p>
             {extraNoteText(drop) && (
               <p className="mt-3 flex items-start gap-2.5 font-mono text-[15px] text-primary/80">
-                <Info className="mt-0.5 h-4 w-4 shrink-0" />
+                <Snowflake className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>{extraNoteText(drop)}</span>
               </p>
             )}
